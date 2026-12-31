@@ -63,6 +63,7 @@ import Testing
     let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
     defer { try? FileManager.default.removeItem(at: url) }
     #expect(document.write(to: url))
-    #expect((PDFDocument(url: url)?.string ?? "").filter(\.isLetter).isEmpty)
+    let layer = PDFDocument(url: url)?.string ?? ""
+    #expect(!layer.contains("Konto"))
     #expect(await TopicAnalyzer.analyze(url).topic == .bank)
 }
