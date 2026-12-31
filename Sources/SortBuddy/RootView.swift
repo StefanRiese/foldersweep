@@ -121,7 +121,7 @@ struct RootView: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 110, alignment: .trailing)
             Menu(planned.folder) { destinations(for: planned) }
-                .frame(width: 180)
+                .frame(width: 180, alignment: .trailing)
         }
         .monospacedDigit()
         .opacity(planned.moves ? 1 : 0.5)

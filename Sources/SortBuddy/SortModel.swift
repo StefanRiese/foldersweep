@@ -84,14 +84,22 @@ final class SortModel {
         }
     }
 
-    /// The files by destination, narrowed by the search.
+    /// The files by destination, narrowed by the search. Topics and rules come before the plain kinds.
     func groups(of plan: Plan) -> [Group] {
         let shown = search.isEmpty ? plan.items : plan.items.filter {
             $0.item.name.localizedStandardContains(search) || $0.folder.localizedStandardContains(search)
         }
         return Dictionary(grouping: shown, by: \.folder)
             .map { Group(folder: $0.key, items: $0.value) }
-            .sorted { $0.folder.localizedStandardCompare($1.folder) == .orderedAscending }
+            .sorted {
+                let (first, second) = (isKind($0.folder), isKind($1.folder))
+                if first != second { return second }
+                return $0.folder.localizedStandardCompare($1.folder) == .orderedAscending
+            }
+    }
+
+    private func isKind(_ folder: String) -> Bool {
+        Category(rawValue: String(folder.prefix { $0 != "/" })) != nil
     }
 
     /// Folders to offer for a file: those of the rules and of all kinds.
@@ -302,7 +310,7 @@ extension SortModel {
                     [.modificationDate: Date.now.addingTimeInterval(-Double(index) * 40 * 86400)],
                     ofItemAtPath: url.path)
             }
-            sources.append(Source(name: name, url: folder, usesDateAdded: false))
+            sources.append(Source(name: name == "Documents" ? String(localized: "Documents") : name, url: folder, usesDateAdded: false))
         }
         return SortModel(sources: sources, support: base.appending(path: "Support"))
     }
