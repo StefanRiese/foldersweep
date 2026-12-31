@@ -47,3 +47,8 @@
 "Remove" = "Entfernen";
 "Add Rule" = "Regel hinzufügen";
 "Folder Sweep" = "Folder Sweep";
+"Reading PDFs: %lld of %lld" = "PDFs werden gelesen: %lld von %lld";
+"Stop" = "Anhalten";
+"Sort the remaining PDFs without looking into them" = "Die übrigen PDFs sortieren, ohne hineinzusehen";
+"Sort PDFs by topic" = "PDFs nach Thema sortieren";
+"Reads the first pages, also of scans. Nothing leaves this Mac." = "Liest die ersten Seiten, auch von Scans. Nichts verlässt diesen Mac.";

@@ -51,7 +51,7 @@ Files stay inside the folder they are in. Only folders that are needed are creat
 
 | Folder | Files |
 |---|---|
-| PDFs | pdf |
+| PDFs | pdf, divided by topic |
 | Texte | docx, odt, rtf, txt, md, pages … |
 | Tabellen | xlsx, ods, csv, numbers … |
 | Präsentationen | pptx, odp, key … |
@@ -66,10 +66,24 @@ Files stay inside the folder they are in. Only folders that are needed are creat
 | Code | py, js, swift, html, json … |
 | Sonstiges | everything else |
 
+### PDFs by topic
+
+Folder Sweep reads the first pages of each PDF, with text recognition for scans, and looks for typical
+German and English terms. The topics are Rechnungen, Verträge, Steuern, Bank, Versicherungen,
+Gehalt und Arbeit, Gesundheit, Behörden, Reisen und Tickets, Anleitungen, Wissenschaft and Noten,
+each a folder in `PDFs`.
+
+If the terms give no clear answer, Apple's language model on the Mac is asked. That needs macOS 26 with
+Apple Intelligence switched on. What is still unclear goes to `PDFs`. PDFs that are only in iCloud are not
+downloaded for this. Each PDF is read once, the result is remembered.
+
+### Options
+
 Under *Options*:
 
 - **Folders:** by kind, or divided further by year (`Bilder/2026`) or month (`Bilder/2026-12`).
   Downloads count from the day they arrived, documents from their last change.
+- **Sort PDFs by topic:** can be switched off.
 - **Rules:** a name that contains "Rechnung" goes to `Finanzen/Rechnungen`, for example. Rules come before the kind.
 - **Leave files newer than** a day, a week or 30 days.
 
@@ -87,7 +101,7 @@ What comes next is in the [plan](PLAN.md).
 
 ## Requirements
 
-Mac with Apple silicon and macOS 15 or newer. Built with Swift and SwiftUI.
+Mac with Apple silicon and macOS 15 or newer. Built with Swift, SwiftUI, PDFKit and Vision.
 
 ## Development
 

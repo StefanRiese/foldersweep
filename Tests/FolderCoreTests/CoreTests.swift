@@ -83,6 +83,56 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     #expect(Rule(text: "a", folder: " / ..").path == nil)
 }
 
+@Test func recognizesTopics() {
+    let texts: [(String, String, Topic?)] = [
+        ("scan1.pdf", "Stadtwerke\nIhre Stromrechnung\nRechnungsnummer: 88\nzahlbar bis 1.2.\nMwSt 19%", .invoices),
+        ("a.pdf", "INVOICE\nInvoice number 12\nAmount due $5", .invoices),
+        ("b.pdf", "Mietvertrag\nzwischen Vermieter und Mieter, Kündigungsfrist drei Monate", .contracts),
+        ("c.pdf", "Finanzamt Musterstadt\nBescheid über Einkommensteuer\nSteuernummer 1", .taxes),
+        ("Kontoauszug_12.pdf", "", .bank),
+        ("d.pdf", "Versicherungsschein\nHaftpflicht, Versicherungsnummer 3", .insurance),
+        ("e.pdf", "Entgeltabrechnung Dezember\nPersonalnummer 7, Sozialversicherung, Krankenkasse", .work),
+        ("f.pdf", "Laborbefund\nPatient: M. Muster\nDiagnose", .health),
+        ("g.pdf", "Bordkarte\nFlug LH 1, Sitzplatz 3A", .travel),
+        ("h.pdf", "Bedienungsanleitung\nSicherheitshinweise", .manuals),
+        ("i.pdf", "Abstract\nWe show, as Smith et al. did\nKeywords: x", .papers),
+        ("document.pdf", "Hallo zusammen, anbei die Fotos vom Sommerfest.", nil),
+        ("empty.pdf", "", nil),
+    ]
+    for (name, text, topic) in texts { #expect(Topic.suggest(name: name, text: text) == topic, "\(name)") }
+}
+
+@Test func termsAreNormalized() {
+    #expect(Topic.normalize("Verträge,\n  NEU") == " vertrage neu ")
+}
+
+@Test func topicsDecideTheFolder() {
+    let items = ["a.pdf", "rechnung.pdf"].map { item($0) }
+    var settings = Settings()
+    settings.rules = [Rule(text: "rechnung", folder: "Eigene")]
+    let topics: [URL: Topic] = [items[0].id: .manuals, items[1].id: .invoices]
+    #expect(Plan(items: items, settings: settings, topics: topics).items.map(\.folder) == ["PDFs/Anleitungen", "Eigene"])
+    settings.readsPDFs = false
+    #expect(Plan(items: items, settings: settings, topics: topics).items[0].folder == "PDFs")
+    settings.readsPDFs = true
+    settings.arrangement = .kindAndYear
+    #expect(Plan(items: [item("a.pdf", Date(timeIntervalSince1970: 1_709_300_000))], settings: settings,
+                 topics: topics).items[0].folder == "PDFs/Anleitungen/2024")
+}
+
+@Test func topicCacheKeepsOnlyCurrentFiles() throws {
+    let box = try Sandbox()
+    var cache = TopicCache(folder: box.base)
+    let (a, b, c) = (item("a.pdf"), item("b.pdf"), item("c.pdf"))
+    cache.set(.bank, for: a); cache.set(nil, for: b); cache.set(.bank, for: c)
+    try cache.save(keeping: [a, b])
+    let saved = TopicCache(folder: box.base)
+    #expect(saved.topic(of: a) == .bank)
+    #expect(saved.knows(b) && saved.topic(of: b) == nil)
+    #expect(!saved.knows(c))
+    #expect(!saved.knows(Item(url: a.url, date: .now, size: 1)))
+}
+
 @Test func newFilesStay() {
     let now = Date()
     var settings = Settings()

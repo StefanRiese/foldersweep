@@ -34,6 +34,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var arrangement = Arrangement.kind
     /// Newer files stay. 0 sorts everything.
     public var minAgeDays = 0
+    /// Sort PDFs by what they are about.
+    public var readsPDFs = true
     /// The first match wins, before the kind of the file.
     public var rules: [Rule] = []
 
@@ -66,7 +68,7 @@ public struct Plan: Sendable {
 
     public var moving: [PlannedItem] { items.filter(\.moves) }
 
-    public init(items: [Item], settings: Settings, choices: [URL: Choice] = [:],
+    public init(items: [Item], settings: Settings, choices: [URL: Choice] = [:], topics: [URL: Topic] = [:],
                 now: Date = .now, calendar: Calendar = .current) {
         let limit = calendar.date(byAdding: .day, value: -settings.minAgeDays, to: now) ?? now
         for item in items {
@@ -77,6 +79,7 @@ public struct Plan: Sendable {
             let choice = choices[item.id] ?? Choice()
             let base = choice.folder
                 ?? settings.rules.first { $0.path != nil && $0.matches(item.name) }?.path
+                ?? (settings.readsPDFs ? topics[item.id]?.path : nil)
                 ?? Category(fileName: item.name).rawValue
             self.items.append(PlannedItem(
                 item: item,
@@ -85,10 +88,10 @@ public struct Plan: Sendable {
         }
     }
 
-    /// Only the folders of kinds are divided by date, a rule names its exact folder.
+    /// Only the folders of kinds and topics are divided by date, a rule names its exact folder.
     private static func path(_ base: String, date: Date, _ arrangement: Settings.Arrangement,
                              _ calendar: Calendar) -> String {
-        guard Category(rawValue: base) != nil else { return base }
+        guard Category(rawValue: base) != nil || Topic.allCases.contains(where: { $0.path == base }) else { return base }
         let parts = calendar.dateComponents([.year, .month], from: date)
         switch arrangement {
         case .kind: return base

@@ -17,6 +17,9 @@ struct OptionsView: View {
                 Text("1 week").tag(7)
                 Text("30 days").tag(30)
             }
+            Toggle("Sort PDFs by topic", isOn: $settings.readsPDFs)
+            Text("Reads the first pages, also of scans. Nothing leaves this Mac.")
+                .font(.caption).foregroundStyle(.secondary)
             Divider()
             Text("Rules").font(.headline)
             Text("If a name contains the text, the file goes to the folder. The first match wins.")

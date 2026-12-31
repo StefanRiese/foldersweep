@@ -10,6 +10,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Sorts the loose files in Downloads and Documents into folders by kind, on request also by year or month.
+- Reads PDFs, also scans, and sorts them by topic, such as `PDFs/Rechnungen`. All on the Mac.
 - Preview of every move, with a choice of folder per file.
 - Rules that send files to a folder by their name.
 - Undo for the last 50 sorts.

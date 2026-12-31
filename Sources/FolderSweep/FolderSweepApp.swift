@@ -16,7 +16,7 @@ struct FolderSweepApp: App {
                     Source(name: "Downloads", url: .downloadsDirectory, usesDateAdded: true),
                     Source(name: String(localized: "Documents"), url: .documentsDirectory, usesDateAdded: false),
                 ],
-                history: History(folder: .applicationSupportDirectory.appending(path: "Folder Sweep")),
+                support: .applicationSupportDirectory.appending(path: "Folder Sweep"),
                 defaults: .standard)
         }
         _model = State(initialValue: model)

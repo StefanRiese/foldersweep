@@ -1,5 +1,5 @@
+import AppKit
 import FolderCore
-import Foundation
 import Observation
 
 @MainActor @Observable
@@ -16,6 +16,11 @@ final class SweepModel {
         var id: String { folder }
     }
 
+    struct Progress {
+        var done: Int
+        var total: Int
+    }
+
     struct Report {
         var title: String
         var failures: [Failure]
@@ -29,15 +34,24 @@ final class SweepModel {
     private(set) var choices: [URL: Choice] = [:]
     private(set) var batches: [Batch] = []
     private(set) var isMoving = false
-    var settings: Settings { didSet { saveSettings() } }
+    /// Set while PDFs are read.
+    private(set) var reading: Progress?
+    private var topics: [URL: Topic] = [:]
+    var settings: Settings { didSet {
+        saveSettings()
+        if settings.readsPDFs != oldValue.readsPDFs { Task { await readPDFs() } }
+    } }
 
     private let history: History
     private let defaults: UserDefaults?
     private var isRefreshing = false
+    private var cache: TopicCache
+    private var stopsReading = false
 
-    init(sources: [Source], history: History, defaults: UserDefaults? = nil) {
+    init(sources: [Source], support: URL, defaults: UserDefaults? = nil) {
         self.sources = sources
-        self.history = history
+        history = History(folder: support)
+        cache = TopicCache(folder: support)
         self.defaults = defaults
         sourceID = sources[0].id
         settings = defaults?.data(forKey: "settings")
@@ -49,7 +63,7 @@ final class SweepModel {
 
     func plan(for source: Source) -> Plan? {
         guard case .ready(let scan) = states[source.id] else { return nil }
-        return Plan(items: scan.items, settings: settings, choices: choices)
+        return Plan(items: scan.items, settings: settings, choices: choices, topics: topics)
     }
 
     /// The files by destination, narrowed by the search.
@@ -65,7 +79,8 @@ final class SweepModel {
     /// Folders to offer for a file: those of the rules and of all kinds.
     var destinations: [String] {
         var result: [String] = []
-        for folder in settings.rules.compactMap(\.path) + Category.allCases.map(\.rawValue)
+        for folder in settings.rules.compactMap(\.path)
+            + Category.allCases.flatMap { $0 == .pdfs ? [$0.rawValue] + Topic.allCases.map(\.path) : [$0.rawValue] }
         where !result.contains(folder) {
             result.append(folder)
         }
@@ -87,10 +102,11 @@ final class SweepModel {
     // MARK: Disk
 
     func refresh() async {
-        guard !isMoving, !isRefreshing else { return }
+        guard !isMoving, !isRefreshing, reading == nil else { return }
         isRefreshing = true
-        defer { isRefreshing = false }
         await reload()
+        isRefreshing = false
+        await readPDFs()
     }
 
     private func reload() async {
@@ -102,6 +118,34 @@ final class SweepModel {
         let history = history
         batches = await Task.detached { (try? history.load()) ?? [] }.value
     }
+
+    // MARK: PDFs
+
+    func stopReading() { stopsReading = true }
+
+    /// Finds the topics of new PDFs. They are shown all at once, so that the list does not keep jumping.
+    private func readPDFs() async {
+        guard settings.readsPDFs, reading == nil, !isMoving else { return }
+        let pdfs = states.values.flatMap { state -> [Item] in
+            guard case .ready(let scan) = state else { return [] }
+            return scan.items.filter { Category(fileName: $0.name) == .pdfs }
+        }
+        let new = pdfs.filter { !cache.knows($0) && PDFAnalyzer.isOnThisMac($0.url) }
+        if !new.isEmpty {
+            stopsReading = false
+            reading = Progress(done: 0, total: new.count)
+            for (index, item) in new.enumerated() where !stopsReading && settings.readsPDFs {
+                cache.set(await PDFAnalyzer.topic(of: item.url), for: item)
+                reading?.done = index + 1
+            }
+            // Without the file everything still works, the PDFs are only read again next time.
+            try? cache.save(keeping: pdfs)
+            reading = nil
+        }
+        topics = pdfs.reduce(into: [:]) { $0[$1.id] = cache.topic(of: $1) }
+    }
+
+    // MARK: Moving
 
     /// Moves everything that is ticked, also what the search hides at the moment.
     func sort() async {
@@ -115,9 +159,8 @@ final class SweepModel {
     }
 
     private func move(_ work: @escaping @Sendable (Mover) throws -> Outcome, title: (Int) -> String) async {
-        guard !isMoving else { return }
+        guard !isMoving, reading == nil else { return }
         isMoving = true
-        defer { isMoving = false }
         let mover = Mover(history: history)
         let result = await Task.detached { Result { try work(mover) } }.value
         switch result {
@@ -128,6 +171,8 @@ final class SweepModel {
                 Failure(name: String(localized: "History"), reason: .system(error.localizedDescription))])
         }
         await reload()
+        isMoving = false
+        await readPDFs()
     }
 
     private func saveSettings() {
@@ -158,6 +203,13 @@ extension SweepModel {
             "Documents": ["Letter.docx", "Taxes 2025.pdf", "Household.numbers", "Talk.pptx", "Ideas.md",
                           "Trumpet Etudes.pdf", "novel.epub"],
         ]
+        let texts = [
+            "Rechnung 2026-11.pdf": "Rechnung\nRechnungsnummer 4711\nZwischensumme 100,00 €\nMwSt 19 %",
+            "Boarding Pass.pdf": "Boarding Pass\nFlight LH 123\nSeat 12A\nDeparture 09:40",
+            "Manual M1.pdf": "User Manual\nSafety instructions\nTechnical specifications and troubleshooting",
+            "Taxes 2025.pdf": "Finanzamt\nBescheid für 2025 über Einkommensteuer\nSteuernummer 12/345/67890",
+            "Trumpet Etudes.pdf": "Etudes for Trumpet in B flat\nAllegro moderato",
+        ]
         var sources: [Source] = []
         for name in ["Downloads", "Documents"] {
             let folder = base.appending(path: name)
@@ -165,13 +217,30 @@ extension SweepModel {
                                                     withIntermediateDirectories: true)
             for (index, file) in names[name]!.enumerated() {
                 let url = folder.appending(path: file)
-                try Data(count: 40_000 * (index + 1)).write(to: url)
+                if let text = texts[file] {
+                    try writePDF(text, to: url)
+                } else {
+                    try Data(count: 40_000 * (index + 1)).write(to: url)
+                }
                 try FileManager.default.setAttributes(
                     [.modificationDate: Date.now.addingTimeInterval(-Double(index) * 40 * 86400)],
                     ofItemAtPath: url.path)
             }
             sources.append(Source(name: name, url: folder, usesDateAdded: false))
         }
-        return SweepModel(sources: sources, history: History(folder: base.appending(path: "Support")))
+        return SweepModel(sources: sources, support: base.appending(path: "Support"))
+    }
+
+    private static func writePDF(_ text: String, to url: URL) throws {
+        var page = CGRect(x: 0, y: 0, width: 595, height: 842)
+        guard let context = CGContext(url as CFURL, mediaBox: &page, nil) else { throw CocoaError(.fileWriteUnknown) }
+        context.beginPDFPage(nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 24)])
+            .draw(in: page.insetBy(dx: 60, dy: 60))
+        NSGraphicsContext.restoreGraphicsState()
+        context.endPDFPage()
+        context.closePDF()
     }
 }

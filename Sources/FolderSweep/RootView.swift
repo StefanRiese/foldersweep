@@ -10,6 +10,8 @@ struct RootView: View {
     @State private var showsOptions = false
     @State private var showsHistory = false
 
+    private var isBusy: Bool { model.isMoving || model.reading != nil }
+
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { model.sourceID }, set: { if let id = $0 { model.sourceID = id } })) {
@@ -152,10 +154,18 @@ struct RootView: View {
                 }
                 Spacer()
                 if model.isMoving { ProgressView().controlSize(.small) }
+                if let reading = model.reading {
+                    ProgressView(value: Double(reading.done), total: Double(reading.total)) {
+                        Text("Reading PDFs: \(reading.done) of \(reading.total)").font(.caption)
+                    }
+                    .frame(width: 180)
+                    Button("Stop") { model.stopReading() }
+                        .help("Sort the remaining PDFs without looking into them")
+                }
                 Button("Sort \(files(moving.count))") { Task { await model.sort() } }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(moving.isEmpty || model.isMoving)
+                    .disabled(moving.isEmpty || isBusy)
                     .help("Move the ticked files into the folders shown. You can undo it.")
             }
         }
@@ -204,7 +214,7 @@ struct RootView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             Button { showsHistory.toggle() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                 .help("Undo an earlier sort")
-                .disabled(model.batches.isEmpty || model.isMoving)
+                .disabled(model.batches.isEmpty || isBusy)
                 .popover(isPresented: $showsHistory, arrowEdge: .bottom) { historyList }
             Button { showsOptions.toggle() } label: { Label("Options", systemImage: "slider.horizontal.3") }
                 .help("Folders and rules")
@@ -212,7 +222,7 @@ struct RootView: View {
                 .popover(isPresented: $showsOptions, arrowEdge: .bottom) { OptionsView(settings: $model.settings) }
             Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 .help("Read the folders again")
-                .disabled(model.isMoving)
+                .disabled(isBusy)
         }
     }
 
