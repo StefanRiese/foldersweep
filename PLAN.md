@@ -1,0 +1,6 @@
+# Plan
+
+- [ ] Try it on a real Mac: are the kinds right, what ends up in `Sonstiges`?
+- [ ] Add other folders, such as the Desktop
+- [ ] Find duplicate downloads, such as `file (1).pdf`
+- [ ] Update function, signed releases (as in Photo Sweep)

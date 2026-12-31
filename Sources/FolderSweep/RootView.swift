@@ -1,0 +1,246 @@
+import AppKit
+import FolderCore
+import QuickLook
+import SwiftUI
+
+struct RootView: View {
+    @Bindable var model: SweepModel
+    @State private var selection: URL?
+    @State private var preview: URL?
+    @State private var showsOptions = false
+    @State private var showsHistory = false
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: Binding(get: { model.sourceID }, set: { if let id = $0 { model.sourceID = id } })) {
+                ForEach(model.sources) { source in
+                    Label(source.name, systemImage: source.id == model.sources[0].id ? "arrow.down.circle" : "doc")
+                        .badge(model.plan(for: source)?.moving.count ?? 0)
+                        .tag(source.id)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 280)
+            .disabled(model.isMoving)
+        } detail: {
+            detail
+                .navigationTitle(model.source.name)
+                .toolbar { toolbar }
+        }
+        .searchable(text: $model.search, prompt: "Name or folder")
+        .quickLookPreview($preview)
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch model.state {
+        case .loading:
+            ProgressView("Reading \(model.source.name)…")
+        case .failed(let reason):
+            ContentUnavailableView {
+                Label("Cannot read \(model.source.name)", systemImage: "lock")
+            } description: {
+                Text("\(reason)\nAllow Folder Sweep under System Settings › Privacy & Security › Files and Folders.")
+            } actions: {
+                Button("Open System Settings") {
+                    NSWorkspace.shared.open(
+                        URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!)
+                }
+                Button("Try Again") { Task { await model.refresh() } }
+            }
+        case .ready(let scan):
+            if let plan = model.plan(for: model.source) { content(scan, plan) }
+        }
+    }
+
+    private func content(_ scan: Scan, _ plan: Plan) -> some View {
+        let groups = model.groups(of: plan)
+        return Group {
+            if plan.items.isEmpty {
+                ContentUnavailableView("Everything is sorted", systemImage: "checkmark.circle",
+                                       description: Text(staying(scan, plan)))
+            } else if groups.isEmpty {
+                ContentUnavailableView.search(text: model.search)
+            } else {
+                List(selection: $selection) {
+                    ForEach(groups) { group in
+                        Section {
+                            ForEach(group.items) { row($0) }
+                        } header: {
+                            header(group)
+                        }
+                    }
+                }
+                .onKeyPress(.space) {
+                    guard let selection else { return .ignored }
+                    preview = selection
+                    return .handled
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .disabled(model.isMoving)
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer(scan, plan) }
+    }
+
+    // MARK: List
+
+    private func header(_ group: SweepModel.Group) -> some View {
+        HStack(spacing: 8) {
+            Toggle("Move all", isOn: Binding(
+                get: { group.items.allSatisfy(\.moves) },
+                set: { model.setMoves($0, for: group.items) }))
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .help("Move all files of this group")
+            Image(systemName: "folder.fill").foregroundStyle(.tint)
+            Text(group.folder).font(.headline).foregroundStyle(.primary)
+            Text(files(group.items.count)).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func row(_ planned: PlannedItem) -> some View {
+        HStack(spacing: 8) {
+            Toggle("Move", isOn: Binding(
+                get: { planned.moves }, set: { model.setMoves($0, for: [planned]) }))
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+            Image(nsImage: NSWorkspace.shared.icon(forFile: planned.item.url.path))
+                .resizable()
+                .frame(width: 20, height: 20)
+            Text(planned.item.name).lineLimit(1).truncationMode(.middle).help(planned.item.name)
+            Spacer(minLength: 16)
+            Text(planned.item.size.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "–")
+                .foregroundStyle(.secondary)
+                .frame(width: 80, alignment: .trailing)
+            Text(planned.item.date, format: .dateTime.day().month().year())
+                .foregroundStyle(.secondary)
+                .frame(width: 110, alignment: .trailing)
+            Menu(planned.folder) { destinations(for: planned) }
+                .frame(width: 180)
+        }
+        .monospacedDigit()
+        .opacity(planned.moves ? 1 : 0.5)
+        .contextMenu {
+            Button("Quick Look") { preview = planned.item.url }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([planned.item.url]) }
+            Menu("Move to") { destinations(for: planned) }
+        }
+    }
+
+    @ViewBuilder private func destinations(for planned: PlannedItem) -> some View {
+        if model.hasOwnFolder(planned) {
+            Button("Suggested Folder") { model.setFolder(nil, for: planned) }
+            Divider()
+        }
+        ForEach(model.destinations, id: \.self) { folder in
+            Button(folder) { model.setFolder(folder, for: planned) }
+        }
+    }
+
+    // MARK: Footer
+
+    private func footer(_ scan: Scan, _ plan: Plan) -> some View {
+        let moving = plan.moving
+        let size = Int64(moving.compactMap(\.item.size).reduce(0, +)).formatted(.byteCount(style: .file))
+        let folders = String(localized: "\(Set(moving.map(\.folder)).count) folders")
+        return VStack(alignment: .leading, spacing: 8) {
+            if let report = model.report { reportView(report) }
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "\(files(moving.count)) · \(size) → \(folders)")
+                    Text(staying(scan, plan)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if model.isMoving { ProgressView().controlSize(.small) }
+                Button("Sort \(files(moving.count))") { Task { await model.sort() } }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(moving.isEmpty || model.isMoving)
+                    .help("Move the ticked files into the folders shown. You can undo it.")
+            }
+        }
+        .monospacedDigit()
+        .padding(12)
+        .background(.bar)
+    }
+
+    private func reportView(_ report: SweepModel.Report) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label(report.title, systemImage: report.failures.isEmpty
+                      ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(report.failures.isEmpty ? .green : .orange)
+                Spacer()
+                Button("Dismiss", systemImage: "xmark") { model.report = nil }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+            }
+            if !report.failures.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading) {
+                        ForEach(report.failures) { Text(verbatim: "\($0.name): \($0.reason.text)") }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                }
+                .font(.caption)
+                .frame(maxHeight: 80)
+            }
+        }
+    }
+
+    private func staying(_ scan: Scan, _ plan: Plan) -> String {
+        var parts = [String(localized: "\(scan.folders) existing folders")]
+        if plan.tooNew > 0 { parts.append(String(localized: "\(plan.tooNew) newer files")) }
+        if scan.ignored > 0 {
+            parts.append(String(localized: "\(scan.ignored) links, unfinished downloads or app libraries"))
+        }
+        return String(localized: "Left alone: \(parts.joined(separator: ", "))")
+    }
+
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { showsHistory.toggle() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                .help("Undo an earlier sort")
+                .disabled(model.batches.isEmpty || model.isMoving)
+                .popover(isPresented: $showsHistory, arrowEdge: .bottom) { historyList }
+            Button { showsOptions.toggle() } label: { Label("Options", systemImage: "slider.horizontal.3") }
+                .help("Folders and rules")
+                .disabled(model.isMoving)
+                .popover(isPresented: $showsOptions, arrowEdge: .bottom) { OptionsView(settings: $model.settings) }
+            Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                .help("Read the folders again")
+                .disabled(model.isMoving)
+        }
+    }
+
+    private func name(of batch: Batch) -> String {
+        model.sources.first { $0.url.path == batch.root.path }?.name ?? batch.root.lastPathComponent
+    }
+
+    private var historyList: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                ForEach(model.batches) { batch in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(verbatim: "\(name(of: batch)) · \(files(batch.moves.count))")
+                            Text(batch.date, format: .dateTime.day().month().year().hour().minute())
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Undo") {
+                            showsHistory = false
+                            Task { await model.undo(batch) }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .frame(width: 300)
+        .frame(maxHeight: 360)
+    }
+}

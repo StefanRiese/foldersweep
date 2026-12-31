@@ -1,0 +1,33 @@
+# Push a tag such as v0.2.0 to publish a release. The version in Support/Info.plist and
+# a section in CHANGELOG.md have to match.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version and collect the release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Support/Info.plist)" = "$version"
+          awk -v v="## [$version]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+      - name: Test
+        run: swift test --no-parallel
+      - name: Build app
+        run: |
+          scripts/build-app.sh
+          ditto -c -k --keepParent "build/Folder Sweep.app" build/FolderSweep.zip
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/FolderSweep.zip --title "Folder Sweep ${GITHUB_REF_NAME#v}" --notes-file notes.md
