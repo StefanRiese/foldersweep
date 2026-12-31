@@ -165,6 +165,21 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
         .contains { $0.lastPathComponent == "Duplikate" })
 }
 
+@Test func theCopyIsTheDuplicate() throws {
+    for name in ["a (1).pdf", "a(2).pdf", "a copy.pdf", "a Kopie 2.pdf"] { #expect(DuplicateFinder.isNamedAsCopy(name)) }
+    for name in ["a.pdf", "Photocopy.pdf", "Report 2024.pdf", "a (final).pdf"] {
+        #expect(!DuplicateFinder.isNamedAsCopy(name))
+    }
+    let box = try Sandbox()
+    try box.write("a.pdf"); try box.write("a (1).pdf")
+    // Also if the copy is older.
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
+                                          ofItemAtPath: box.root.appending(path: "a (1).pdf").path)
+    var finder = DuplicateFinder()
+    let found = finder.find(among: try Scanner.scan(box.source).items, sortedInto: [])
+    #expect(found.keys.map(\.lastPathComponent) == ["a (1).pdf"])
+}
+
 @Test func trashesOnlyRealDuplicates() throws {
     let box = try Sandbox()
     try box.write("a.pdf", "same"); try box.write("a 2.pdf", "same")

@@ -80,8 +80,8 @@ documents in it belong, or else where most of its files belong: `robot-arm` with
 
 ### Duplicates
 
-Files with exactly the same content go to `Duplikate`, also if the first one was sorted earlier. The oldest one is
-sorted as usual. The list shows duplicates first, highlighted and with the file they equal. You can move
+Files with exactly the same content go to `Duplikate`, also if the first one was sorted earlier. Of `a.pdf` and
+`a (1).pdf` the first counts as the original, otherwise the oldest one. The list shows duplicates first, highlighted and with the file they equal. You can move
 one or all of them to the Trash right there, or sort them into `Duplikate` and decide later.
 
 ### Recommended folders

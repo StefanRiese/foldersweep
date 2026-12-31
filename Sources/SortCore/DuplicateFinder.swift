@@ -19,7 +19,7 @@ public struct DuplicateFinder: Sendable {
     public init() {}
 
     /// The duplicates among the loose files, each with the file it equals. Files that are sorted already count
-    /// as the original, or else the oldest one. `isReadable` is asked before a file is opened.
+    /// as the original, then those not named as a copy, then the oldest one. `isReadable` is asked before a file is opened.
     public mutating func find(among items: [Item], sortedInto folders: [URL],
                               isReadable: (URL) -> Bool = { _ in true }) -> [URL: URL] {
         var bySize: [Int: [Candidate]] = [:]
@@ -88,10 +88,16 @@ public struct DuplicateFinder: Sendable {
 
     private static func isRatherOriginal(_ a: Candidate, _ b: Candidate) -> Bool {
         if a.isSorted != b.isSorted { return a.isSorted }
-        if a.date != b.date { return a.date < b.date }
         let (first, second) = (a.url.lastPathComponent, b.url.lastPathComponent)
-        // "a.pdf" rather than "a (1).pdf"
+        if isNamedAsCopy(first) != isNamedAsCopy(second) { return isNamedAsCopy(second) }
+        if a.date != b.date { return a.date < b.date }
         return first.count != second.count ? first.count < second.count : first < second
+    }
+
+    /// Such as "a (1).pdf", "a copy.pdf" or "a Kopie 2.pdf".
+    static func isNamedAsCopy(_ name: String) -> Bool {
+        (name as NSString).deletingPathExtension
+            .range(of: #"( ?\(\d+\)|[ -](copy|kopie)( \d+)?)$"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private mutating func isSame(_ a: Candidate, _ b: Candidate) -> Bool {

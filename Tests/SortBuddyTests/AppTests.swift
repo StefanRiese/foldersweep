@@ -16,7 +16,7 @@ import Testing
     #expect(folders["Manual M1.pdf"] == "Anleitungen")
     #expect(folders["Krankenkasse Bescheid.pdf"] == "Krankenkasse")
     #expect(folders["Krankenkasse Karte.png"] == "Krankenkasse")
-    #expect(folders["bracket (1).stl"] == "Duplikate" || folders["bracket.stl"] == "Duplikate")
+    #expect(folders["bracket (1).stl"] == "Duplikate" && folders["bracket.stl"] == "3D-Modelle")
     #expect(folders["robot-arm"] == "3D-Modelle")
     #expect(folders["Barmer 2025"] == "Krankenkasse")
     let recommendation = try #require(model.recommendations.first)
