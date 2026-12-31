@@ -49,9 +49,135 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     try FileManager.default.createSymbolicLink(at: box.root.appending(path: "link.pdf"),
                                                withDestinationURL: box.root.appending(path: "a.pdf"))
     let scan = try Scanner.scan(box.source)
-    #expect(scan.items.map(\.name) == ["a.pdf", "Tool.app"])
-    #expect(scan.folders == 1)
+    #expect(scan.items.map(\.name) == ["a.pdf", "Project", "Tool.app"])
+    #expect(scan.folders == 0)
     #expect(scan.ignored == 4)
+}
+
+@Test func looksIntoFolders() throws {
+    let box = try Sandbox()
+    try box.write("arm.zip"); try box.write("arm/a.stl"); try box.write("arm/parts/b.stl"); try box.write("arm/readme.md")
+    try box.write("mix.tar.gz"); try box.write("mix/a.stl"); try box.write("mix/b.mp3"); try box.write("mix/__MACOSX/c.mp3")
+    try box.write("Trip/a.jpg"); try box.write("Trip/b.jpg")
+    try box.write("Stuff/a.jpg"); try box.write("Stuff/b.mp3")
+    try box.write("app/package.json"); try box.write("app/a.jpg")
+    try box.write("cloned.zip"); try box.write("cloned/.git/config")
+    try box.write("Archive.zip"); try box.write("Archive/old.zip")
+    let scan = try Scanner.scan(box.source)
+    #expect(scan.folders == 2) // the software projects
+    #expect(scan.items.filter(\.wasExtracted).map(\.name) == ["Archive.zip", "arm.zip", "mix.tar.gz"])
+
+    let plan = try box.plan()
+    let folders = Dictionary(uniqueKeysWithValues: plan.items.filter { $0.item.folder != nil }.map { ($0.item.name, $0) })
+    #expect(folders.mapValues(\.folder) == ["arm": "3D-Modelle", "mix": "Archive", "Trip": "Bilder"])
+    // Outside of Downloads only extracted archives are ticked.
+    #expect(folders.mapValues(\.moves) == ["arm": true, "mix": true, "Trip": false])
+    #expect(plan.keptFolders == 2) // Stuff is mixed, Archive is a destination
+    let ticked = Source(name: "", url: box.root, usesDateAdded: false, ticksFolders: true)
+    #expect(try Scanner.scan(ticked).items.first { $0.name == "Trip" }?.isTicked == true)
+
+    #expect(try box.mover.sort(plan.moving, in: box.root).failures.isEmpty)
+    #expect(box.exists("3D-Modelle/arm/parts/b.stl") && box.exists("Archive/arm.zip") && box.exists("Trip/a.jpg"))
+    _ = try box.mover.undo(try #require(try box.history.load().first))
+    #expect(box.exists("arm/parts/b.stl") && box.exists("arm.zip") && box.exists("Archive/old.zip"))
+    #expect(!box.exists("3D-Modelle"))
+}
+
+@Test func foldersWithTheSameNameAreNotMerged() throws {
+    let box = try Sandbox()
+    try box.write("v1.2.zip"); try box.write("v1.2/new.stl"); try box.write("3D-Modelle/v1.2/old.stl")
+    _ = try box.mover.sort(box.plan().moving, in: box.root)
+    #expect(box.exists("3D-Modelle/v1.2/old.stl") && box.exists("3D-Modelle/v1.2 2/new.stl"))
+}
+
+@Test func foldersOfEarlierSortsStay() throws {
+    let box = try Sandbox()
+    try box.write("Eigene/a.jpg")
+    let items = try Scanner.scan(box.source).items
+    #expect(Plan(items: items, settings: Settings()).items.count == 1)
+    #expect(Plan(items: items, settings: Settings(), ownFolders: ["eigene/2026"]).items.isEmpty)
+    var settings = Settings()
+    settings.rules = [Rule(text: "x", folder: "eigene/Sub")]
+    #expect(Plan(items: items, settings: settings).items.isEmpty)
+}
+
+@Test func topicOfAFolder() {
+    #expect(Topic.common(folder: "Steuererklärung 2024", topics: []) == .taxes)
+    #expect(Topic.common(folder: "Post", topics: [.bank, .bank, nil]) == .bank)
+    #expect(Topic.common(folder: "Post", topics: [.bank, .health]) == nil)
+    #expect(Topic.common(folder: "Post", topics: [nil, nil, .bank]) == nil)
+}
+
+@Test func colorsOfFolders() {
+    #expect(FolderColor(folder: "Rechnungen") == .green)
+    #expect(FolderColor(folder: "Bilder/2026") == .blue)
+    #expect(FolderColor(folder: "Finanzen/Rechnungen") == .purple)
+}
+
+@Test func readsSettingsAndHistoryOfVersion01() throws {
+    let settings = try JSONDecoder().decode(Settings.self, from: Data(#"""
+        {"arrangement":"kindAndYear","minAgeDays":7,"readsFiles":false,"declined":["A"],
+         "rules":[{"id":"8A7A5F0C-6A0E-4B62-9D7E-0D9B1C3B2F11","text":"x","folder":"Y"}]}
+        """#.utf8))
+    #expect(settings.arrangement == .kindAndYear && settings.rules.count == 1 && settings.colorsFolders)
+    let box = try Sandbox()
+    let support = box.base.appending(path: "support")
+    try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+    try Data(#"""
+        [{"id":"8A7A5F0C-6A0E-4B62-9D7E-0D9B1C3B2F11","date":1,"root":"file:///d/","moves":[
+          {"from":"file:///d/a","to":"file:///d/b/a"}],"createdFolders":[]}]
+        """#.utf8).write(to: support.appending(path: "history.json"))
+    #expect(try box.history.load().count == 1)
+}
+
+@Test func findsDuplicates() throws {
+    let box = try Sandbox()
+    try box.write("a.pdf", "same"); try box.write("a (1).pdf", "same"); try box.write("b.pdf", "diff")
+    try box.write("new.jpg", "photo"); try box.write("Bilder/2026/old.jpg", "photo")
+    try box.write("empty 1.txt", ""); try box.write("empty 2.txt", "")
+    let day = Date(timeIntervalSince1970: 1_700_000_000)
+    for name in ["a.pdf", "a (1).pdf"] {
+        try FileManager.default.setAttributes([.modificationDate: day], ofItemAtPath: box.root.appending(path: name).path)
+    }
+    let items = try Scanner.scan(box.source).items
+    let folders = Plan.sortedFolders(in: box.root, settings: Settings(), ownFolders: [])
+    #expect(folders.map(\.lastPathComponent) == ["Bilder"])
+    var finder = DuplicateFinder()
+    let duplicates = finder.find(among: items, sortedInto: folders)
+    #expect(Dictionary(uniqueKeysWithValues: duplicates.map { ($0.key.lastPathComponent, $0.value.lastPathComponent) })
+            == ["a (1).pdf": "a.pdf", "new.jpg": "old.jpg"])
+    #expect(finder.find(among: items, sortedInto: folders) == duplicates)
+    #expect(finder.find(among: items, sortedInto: folders, isReadable: { _ in false }).isEmpty)
+
+    var settings = Settings()
+    let plan = Plan(items: items, settings: settings, duplicates: duplicates)
+    #expect(plan.items.filter { $0.folder == "Duplikate" }.map(\.item.name) == ["a (1).pdf", "new.jpg"])
+    settings.collectsDuplicates = false
+    #expect(!Plan(items: items, settings: settings, duplicates: duplicates).items.contains { $0.folder == "Duplikate" })
+
+    // A file that changed is compared again.
+    try box.write("a (1).pdf", "sam3")
+    #expect(finder.find(among: try Scanner.scan(box.source).items, sortedInto: []).isEmpty)
+
+    _ = try box.mover.sort(plan.moving, in: box.root)
+    #expect(box.exists("Duplikate/new.jpg"))
+    #expect(!Plan.sortedFolders(in: box.root, settings: Settings(), ownFolders: ["Duplikate"])
+        .contains { $0.lastPathComponent == "Duplikate" })
+}
+
+@Test func trashesOnlyRealDuplicates() throws {
+    let box = try Sandbox()
+    try box.write("a.pdf", "same"); try box.write("a 2.pdf", "same")
+    try box.write("b.pdf", "old"); try box.write("b 2.pdf", "new"); try box.write("c 2.pdf", "x")
+    func url(_ name: String) -> URL { box.root.appending(path: name) }
+    var trashed: [String] = []
+    let outcome = DuplicateFinder.trash([url("a 2.pdf"): url("a.pdf"), url("b 2.pdf"): url("b.pdf"),
+                                         url("c 2.pdf"): url("c.pdf")]) { trashed.append($0.lastPathComponent) }
+    #expect(trashed == ["a 2.pdf"] && outcome.moved == 1)
+    #expect(outcome.failures.map(\.reason) == [.noDuplicate, .noDuplicate])
+    // Two files that name each other as the original both stay.
+    let loop = DuplicateFinder.trash([url("a 2.pdf"): url("a.pdf"), url("a.pdf"): url("a 2.pdf")]) { _ in }
+    #expect(loop.moved == 0)
 }
 
 @Test func scanReportsAMissingFolder() throws {
@@ -194,7 +320,7 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     settings.arrangement = .kindAndYear
     let plan = try box.plan(settings)
     #expect(try box.mover.sort(plan.moving, in: box.root).moved == 2)
-    #expect(try Scanner.scan(box.source).items.isEmpty)
+    #expect(try box.plan().items.isEmpty)
     try box.write("PDFs/.DS_Store")
 
     let batch = try #require(try box.history.load().first)
@@ -210,7 +336,7 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
 @Test func neverOverwrites() throws {
     let box = try Sandbox()
     try box.write("a.pdf", "new"); try box.write("A.pdf", "upper"); try box.write("PDFs/a.pdf", "old")
-    let count = try Scanner.scan(box.source).items.count // 1 where case is ignored
+    let count = try box.plan().moving.count // 1 where case is ignored
     #expect(try box.mover.sort(box.plan().moving, in: box.root).moved == count)
     #expect(box.read("PDFs/a.pdf") == "old")
     let names = try FileManager.default.contentsOfDirectory(atPath: box.root.appending(path: "PDFs").path)

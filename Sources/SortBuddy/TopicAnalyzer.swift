@@ -18,6 +18,19 @@ enum TopicAnalyzer {
         return values?.ubiquitousItemDownloadingStatus != .notDownloaded
     }
 
+    /// Reads a file, or some documents of a folder.
+    static func analyze(_ item: Item) async -> (text: String, topic: Topic?) {
+        guard let folder = item.folder else { return await analyze(item.url) }
+        var texts: [String] = []
+        var topics: [Topic?] = []
+        for url in folder.documents where isOnThisMac(url) {
+            let (text, topic) = await analyze(url)
+            texts.append(String(text.prefix(700)))
+            topics.append(topic)
+        }
+        return (texts.joined(separator: "\n"), Topic.common(folder: item.name, topics: topics))
+    }
+
     static func analyze(_ url: URL) async -> (text: String, topic: Topic?) {
         let text = await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: autoreleasepool { Self.text(of: url) }) }

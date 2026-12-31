@@ -13,8 +13,12 @@ struct SortBuddyApp: App {
         } else {
             model = SortModel(
                 sources: [
-                    Source(name: "Downloads", url: .downloadsDirectory, usesDateAdded: true),
-                    Source(name: String(localized: "Documents"), url: .documentsDirectory, usesDateAdded: false),
+                    Source(name: "Downloads", url: .downloadsDirectory, usesDateAdded: true, ticksFolders: true,
+                           symbol: "arrow.down.circle"),
+                    Source(name: String(localized: "Documents"), url: .documentsDirectory, usesDateAdded: false,
+                           symbol: "doc"),
+                    Source(name: String(localized: "Desktop"), url: .desktopDirectory, usesDateAdded: true,
+                           symbol: "menubar.dock.rectangle"),
                 ],
                 support: .applicationSupportDirectory.appending(path: "Sort Buddy"),
                 defaults: .standard)

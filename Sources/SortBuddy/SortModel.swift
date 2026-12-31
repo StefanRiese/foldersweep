@@ -44,10 +44,17 @@ final class SortModel {
     private(set) var recommendations: [Recommendation] = []
     private var plans: [URL: Plan] = [:]
     private var documents: [URL: Document] = [:]
+    /// Files that exist twice, each with the one that stays.
+    private var duplicates: [URL: URL] = [:]
+    private var finder = DuplicateFinder()
     var settings: Settings { didSet {
         saveSettings()
         replan()
         Task {
+            if settings.collectsDuplicates != oldValue.collectsDuplicates {
+                await findDuplicates()
+                replan()
+            }
             if settings.readsFiles != oldValue.readsFiles { await readFiles() }
             await recommend()
         }
@@ -77,14 +84,15 @@ final class SortModel {
     private func replan() {
         for source in sources {
             if case .ready(let scan) = states[source.id] {
-                plans[source.id] = Plan(items: scan.items, settings: settings, choices: choices, documents: documents)
+                plans[source.id] = Plan(items: scan.items, settings: settings, choices: choices, documents: documents,
+                                        ownFolders: ownFolders(in: source), duplicates: duplicates)
             } else {
                 plans[source.id] = nil
             }
         }
     }
 
-    /// The files by destination, narrowed by the search. Topics and rules come before the plain kinds.
+    /// The files by destination, narrowed by the search. Duplicates come first.
     func groups(of plan: Plan) -> [Group] {
         let shown = search.isEmpty ? plan.items : plan.items.filter {
             $0.item.name.localizedStandardContains(search) || $0.folder.localizedStandardContains(search)
@@ -92,10 +100,22 @@ final class SortModel {
         return Dictionary(grouping: shown, by: \.folder)
             .map { Group(folder: $0.key, items: $0.value) }
             .sorted {
-                let (first, second) = (isKind($0.folder), isKind($1.folder))
-                if first != second { return second }
+                let (first, second) = (rank($0.folder), rank($1.folder))
+                if first != second { return first < second }
                 return $0.folder.localizedStandardCompare($1.folder) == .orderedAscending
             }
+    }
+
+    /// Folders at the top that earlier sorts have created.
+    private func ownFolders(in source: Source) -> Set<String> {
+        let root = source.url.path + "/"
+        return Set(batches.flatMap(\.createdFolders).map(\.path).filter { $0.hasPrefix(root) }
+            .map { String($0.dropFirst(root.count)) })
+    }
+
+    /// Duplicates first, then topics and rules, then the plain kinds.
+    private func rank(_ folder: String) -> Int {
+        folder == DuplicateFinder.folder ? 0 : isKind(folder) ? 2 : 1
     }
 
     private func isKind(_ folder: String) -> Bool {
@@ -106,7 +126,7 @@ final class SortModel {
     var destinations: [String] {
         var result: [String] = []
         for folder in settings.rules.compactMap(\.path)
-            + Topic.allCases.map(\.rawValue) + Category.allCases.map(\.rawValue)
+            + Topic.allCases.map(\.rawValue) + Category.allCases.map(\.rawValue) + [DuplicateFinder.folder]
         where !result.contains(folder) {
             result.append(folder)
         }
@@ -143,9 +163,41 @@ final class SortModel {
                 do { return .ready(try Scanner.scan(source)) } catch { return .failed(error.localizedDescription) }
             }.value
         }
-        replan()
         let history = history
         batches = await Task.detached { (try? history.load()) ?? [] }.value
+        replan()
+        await findDuplicates()
+        replan()
+    }
+
+    /// The name of the file that this one is a duplicate of.
+    func original(of item: Item) -> URL? { settings.collectsDuplicates ? duplicates[item.id] : nil }
+
+    private func findDuplicates() async {
+        guard settings.collectsDuplicates else {
+            duplicates = [:]
+            return
+        }
+        let searches = sources.map { source -> (items: [Item], folders: [URL]) in
+            guard case .ready(let scan) = states[source.id] else { return ([], []) }
+            return (scan.items, Plan.sortedFolders(in: source.url, settings: settings,
+                                                   ownFolders: ownFolders(in: source)))
+        }
+        let finder = finder
+        let task = Task.detached { Self.duplicates(in: searches, finder) }
+        (duplicates, self.finder) = await task.value
+    }
+
+    private nonisolated static func duplicates(in searches: [(items: [Item], folders: [URL])],
+                                               _ finder: DuplicateFinder) -> ([URL: URL], DuplicateFinder) {
+        var finder = finder
+        var result: [URL: URL] = [:]
+        for search in searches {
+            let found = finder.find(among: search.items, sortedInto: search.folders,
+                                    isReadable: TopicAnalyzer.isOnThisMac)
+            result.merge(found) { first, _ in first }
+        }
+        return (result, finder)
     }
 
     // MARK: Reading files
@@ -167,7 +219,7 @@ final class SortModel {
         for (index, item) in new.enumerated() {
             if stopsReading { break }
             if !settings.readsFiles { break }
-            let (text, topic) = await TopicAnalyzer.analyze(item.url)
+            let (text, topic) = await TopicAnalyzer.analyze(item)
             documents[item.id] = cache.set(text, topic, for: item)
             reading?.done = index + 1
             if lastLook.timeIntervalSinceNow < -1 {
@@ -189,7 +241,7 @@ final class SortModel {
     private func filesToRead() -> (all: [Item], new: [Item], known: [Item]) {
         let all = states.values.flatMap { state -> [Item] in
             guard case .ready(let scan) = state else { return [] }
-            return scan.items.filter { Category(fileName: $0.name).isDocument }
+            return scan.items.filter(\.isReadable)
         }
         // The folder that is shown comes first.
         let shown = sourceID.path + "/"
@@ -229,13 +281,22 @@ final class SortModel {
 
     /// Moves everything that is ticked, also what the search hides at the moment.
     func sort() async {
-        let source = source
+        let (source, colors) = (source, settings.colorsFolders)
         guard let items = plan(for: source)?.moving, !items.isEmpty else { return }
-        await move { try $0.sort(items, in: source.url) } title: { String(localized: "Moved \(files($0))") }
+        await move { try $0.sort(items, in: source.url, colors: colors) } title: { String(localized: "Moved \(files($0))") }
     }
 
     func undo(_ batch: Batch) async {
         await move { try $0.undo(batch) } title: { String(localized: "Moved \(files($0)) back") }
+    }
+
+    /// Moves duplicates to the Trash. Their originals stay.
+    func trash(_ items: [PlannedItem]) async {
+        let chosen = duplicates.filter { duplicate, _ in items.contains { $0.id == duplicate } }
+        guard !chosen.isEmpty else { return }
+        await move { _ in DuplicateFinder.trash(chosen) } title: {
+            String(localized: "Moved \(files($0)) to the Trash")
+        }
     }
 
     private func move(_ work: @escaping @Sendable (Mover) throws -> Outcome, title: (Int) -> String) async {
@@ -267,6 +328,7 @@ extension Failure.Reason {
         switch self {
         case .gone: String(localized: "It is no longer where it was sorted to.")
         case .occupied: String(localized: "Another file is now at its old place.")
+        case .noDuplicate: String(localized: "It was kept, because the original has changed or is gone.")
         case .system(let text): text
         }
     }
@@ -279,10 +341,13 @@ extension SortModel {
         let names = [
             "Downloads": ["Rechnung 2026-11.pdf", "Krankenkasse Bescheid.pdf", "Krankenkasse Karte.png",
                           "Boarding Pass.pdf", "Manual M1.pdf", "IMG_2041.heic",
-                          "Screenshot 1.png", "Screenshot 2.png", "bracket.stl", "gridfinity-bin.3mf",
-                          "Firefox.dmg", "photos-export.zip", "concert.mp4", "playlist.mp3", "nordwind-app.pdf", "Meter.pdf", "notes", "budget.xlsx"],
+                          "Screenshot 1.png", "Screenshot 2.png", "bracket.stl", "bracket (1).stl", "gridfinity-bin.3mf",
+                          "Firefox.dmg", "photos-export.zip", "concert.mp4", "playlist.mp3", "nordwind-app.pdf", "Meter.pdf", "notes", "budget.xlsx", "robot-arm.zip",
+                          "robot-arm/base.stl", "robot-arm/gripper.stl", "robot-arm/README.txt",
+                          "Barmer 2025/letter.txt", "Barmer 2025/scan.jpg"],
             "Documents": ["Letter.docx", "Contract.pdf", "Meter reading.txt", "Taxes 2025.pdf", "Household.numbers", "Talk.pptx", "Ideas.md",
-                          "Trumpet Etudes.pdf", "novel.epub"],
+                          "Trumpet Etudes.pdf", "novel.epub", "Holiday/beach.jpg", "Holiday/sunset.jpg"],
+            "Desktop": ["Screenshot 3.png", "Shopping.txt", "Kita Elternbrief.pdf"],
         ]
         let texts = [
             "Rechnung 2026-11.pdf": "Rechnung\nRechnungsnummer 4711\nZwischensumme 100,00 €\nMwSt 19 %\nNordwind Energie GmbH",
@@ -295,14 +360,20 @@ extension SortModel {
             "Trumpet Etudes.pdf": "Etudes for Trumpet in B flat\nAllegro moderato",
         ]
         var sources: [Source] = []
-        for name in ["Downloads", "Documents"] {
+        for (name, title, symbol) in [("Downloads", "Downloads", "arrow.down.circle"),
+                                      ("Documents", String(localized: "Documents"), "doc"),
+                                      ("Desktop", String(localized: "Desktop"), "menubar.dock.rectangle")] {
             let folder = base.appending(path: name)
             try FileManager.default.createDirectory(at: folder.appending(path: "My Project"),
                                                     withIntermediateDirectories: true)
             for (index, file) in names[name]!.enumerated() {
                 let url = folder.appending(path: file)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
                 if let text = texts[file] {
                     try writePDF(text, to: url)
+                } else if file == "bracket (1).stl" {
+                    try Data(count: 40_000 * index).write(to: url)
                 } else {
                     try Data(count: 40_000 * (index + 1)).write(to: url)
                 }
@@ -310,7 +381,8 @@ extension SortModel {
                     [.modificationDate: Date.now.addingTimeInterval(-Double(index) * 40 * 86400)],
                     ofItemAtPath: url.path)
             }
-            sources.append(Source(name: name == "Documents" ? String(localized: "Documents") : name, url: folder, usesDateAdded: false))
+            sources.append(Source(name: title, url: folder, usesDateAdded: false,
+                                  ticksFolders: name == "Downloads", symbol: symbol))
         }
         return SortModel(sources: sources, support: base.appending(path: "Support"))
     }

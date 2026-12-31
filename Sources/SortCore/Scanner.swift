@@ -6,23 +6,42 @@ public struct Source: Identifiable, Hashable, Sendable {
     public var url: URL
     /// Downloads often carry the date of the server, so there the day they arrived counts.
     public var usesDateAdded: Bool
+    /// Tick folders with clear content. Elsewhere only extracted archives are ticked, because the user
+    /// probably made the other folders on purpose.
+    public var ticksFolders: Bool
+    /// Name of the SF Symbol in the sidebar.
+    public var symbol: String
     public var id: URL { url }
 
-    public init(name: String, url: URL, usesDateAdded: Bool) {
+    public init(name: String, url: URL, usesDateAdded: Bool, ticksFolders: Bool = false,
+                symbol: String = "folder") {
         self.name = name
         self.url = url
         self.usesDateAdded = usesDateAdded
+        self.ticksFolders = ticksFolders
+        self.symbol = symbol
     }
 }
 
-/// A loose file, or a package such as an app that looks like one.
+/// A loose file, a package such as an app that looks like one, or a subfolder as a whole.
 public struct Item: Identifiable, Hashable, Sendable {
     public var url: URL
     public var date: Date
     /// Unknown for packages.
     public var size: Int?
+    /// Set for subfolders.
+    public var folder: FolderContent?
+    /// An archive whose content is in a folder next to it.
+    public var wasExtracted = false
+    /// Whether it moves if the user does not decide otherwise.
+    public var isTicked = true
     public var id: URL { url }
     public var name: String { url.lastPathComponent }
+
+    /// Nil for a folder with mixed content.
+    public var category: Category? { folder == nil ? Category(fileName: name) : folder?.category }
+    /// Whether its content can tell what it is about.
+    public var isReadable: Bool { folder.map { !$0.documents.isEmpty } ?? Category(fileName: name).isDocument }
 
     public init(url: URL, date: Date, size: Int?) {
         self.url = url
@@ -33,7 +52,7 @@ public struct Item: Identifiable, Hashable, Sendable {
 
 public struct Scan: Sendable {
     public var items: [Item] = []
-    /// Folders stay where they are.
+    /// Folders that cannot be moved, such as software projects.
     public var folders = 0
     /// Unfinished downloads, links and packages of an unknown kind stay too.
     public var ignored = 0
@@ -42,10 +61,13 @@ public struct Scan: Sendable {
 public enum Scanner {
     private static let unfinished: Set = ["crdownload", "download", "part", "partial", "opdownload", "icloud"]
 
-    /// Looks only at what lies directly in the folder, never into subfolders.
+    /// Lists what lies directly in the folder. Subfolders are looked at, but never taken apart.
     public static func scan(_ source: Source) throws -> Scan {
         var scan = Scan()
-        for name in try FileManager.default.contentsOfDirectory(atPath: source.url.path) {
+        let names = try FileManager.default.contentsOfDirectory(atPath: source.url.path)
+        let archives = Set(names.compactMap(archiveStem))
+        var extracted: Set<String> = []
+        for name in names {
             if name.hasPrefix(".") { continue }
             let url = source.url.appending(path: name)
             // A file can disappear while the folder is read.
@@ -54,7 +76,17 @@ public enum Scanner {
             if traits.isLink || name.hasPrefix("~$") || unfinished.contains(url.pathExtension.lowercased()) {
                 scan.ignored += 1
             } else if traits.isDirectory && !traits.isPackage {
-                scan.folders += 1
+                let isExtracted = archives.contains(name.lowercased())
+                guard let content = FolderContent(of: url, isExtracted: isExtracted) else {
+                    scan.folders += 1
+                    continue
+                }
+                if isExtracted { extracted.insert(name.lowercased()) }
+                let date = (source.usesDateAdded ? traits.added : nil) ?? traits.modified
+                var item = Item(url: url, date: date, size: content.size)
+                item.folder = content
+                item.isTicked = isExtracted || source.ticksFolders
+                scan.items.append(item)
             } else if traits.isDirectory && Category(fileName: name) == .other {
                 // Photo libraries, virtual machines and the like belong to an app that expects them here.
                 scan.ignored += 1
@@ -63,8 +95,20 @@ public enum Scanner {
                 scan.items.append(Item(url: url, date: date, size: traits.size))
             }
         }
+        for index in scan.items.indices where scan.items[index].folder == nil {
+            if let stem = archiveStem(scan.items[index].name) {
+                scan.items[index].wasExtracted = extracted.contains(stem)
+            }
+        }
         scan.items.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return scan
+    }
+
+    /// The name of the folder that an archive is extracted to, in lower case.
+    private static func archiveStem(_ name: String) -> String? {
+        guard Category(fileName: name) == .archives else { return nil }
+        let stem = (name as NSString).deletingPathExtension.lowercased()
+        return stem.hasSuffix(".tar") ? String(stem.dropLast(4)) : stem
     }
 
     private struct Traits {

@@ -9,6 +9,8 @@ struct RootView: View {
     @State private var preview: URL?
     @State private var showsOptions = false
     @State private var showsHistory = false
+    /// Duplicates that wait for a confirmation.
+    @State private var doomed: [PlannedItem] = []
 
     private var isBusy: Bool { model.isMoving || model.reading != nil }
 
@@ -16,7 +18,7 @@ struct RootView: View {
         NavigationSplitView {
             List(selection: Binding(get: { model.sourceID }, set: { if let id = $0 { model.sourceID = id } })) {
                 ForEach(model.sources) { source in
-                    Label(source.name, systemImage: source.id == model.sources[0].id ? "arrow.down.circle" : "doc")
+                    Label(source.name, systemImage: source.symbol)
                         .badge(model.plan(for: source)?.moving.count ?? 0)
                         .tag(source.id)
                 }
@@ -30,6 +32,16 @@ struct RootView: View {
         }
         .searchable(text: $model.search, prompt: "Name or folder")
         .quickLookPreview($preview)
+        .confirmationDialog("Move \(files(doomed.count)) to the Trash?", isPresented: Binding(
+            get: { !doomed.isEmpty }, set: { if !$0 { doomed = [] } })) {
+            Button("Move to Trash", role: .destructive) {
+                let items = doomed
+                doomed = []
+                Task { await model.trash(items) }
+            }
+        } message: {
+            Text("The originals stay. You can get the duplicates back from the Trash.")
+        }
     }
 
     @ViewBuilder private var detail: some View {
@@ -96,9 +108,15 @@ struct RootView: View {
                 .toggleStyle(.checkbox)
                 .labelsHidden()
                 .help("Move all files of this group")
-            Image(systemName: "folder.fill").foregroundStyle(.tint)
+            Image(systemName: "folder.fill").foregroundStyle(FolderColor(folder: group.folder).color)
             Text(group.folder).font(.headline).foregroundStyle(.primary)
             Text(files(group.items.count)).foregroundStyle(.secondary)
+            if group.folder == DuplicateFinder.folder {
+                let duplicates = group.items.filter { model.original(of: $0.item) != nil }
+                Spacer()
+                Button("Move All to Trash…", systemImage: "trash") { doomed = duplicates }
+                    .disabled(isBusy || duplicates.isEmpty)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -113,6 +131,22 @@ struct RootView: View {
                 .resizable()
                 .frame(width: 20, height: 20)
             Text(planned.item.name).lineLimit(1).truncationMode(.middle).help(planned.item.name)
+            if let original = model.original(of: planned.item) {
+                Label("Same as \(original.lastPathComponent)", systemImage: "doc.on.doc.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .help(original.path)
+                Button("Move to Trash", systemImage: "trash") { Task { await model.trash([planned]) } }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .disabled(isBusy)
+                    .help("Move this duplicate to the Trash. The original stays.")
+            } else if let folder = planned.item.folder {
+                note(folder.isExtracted ? "Extracted archive, moves as a whole" : "Folder, moves as a whole")
+            } else if planned.item.wasExtracted {
+                note("Already extracted")
+            }
             Spacer(minLength: 16)
             Text(planned.item.size.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "–")
                 .foregroundStyle(.secondary)
@@ -125,11 +159,16 @@ struct RootView: View {
         }
         .monospacedDigit()
         .opacity(planned.moves ? 1 : 0.5)
+        .listRowBackground(model.original(of: planned.item) == nil ? nil : Color.orange.opacity(0.12))
         .contextMenu {
             Button("Quick Look") { preview = planned.item.url }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([planned.item.url]) }
             Menu("Move to") { destinations(for: planned) }
         }
+    }
+
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
     }
 
     @ViewBuilder private func destinations(for planned: PlannedItem) -> some View {
@@ -225,7 +264,7 @@ struct RootView: View {
     }
 
     private func staying(_ scan: Scan, _ plan: Plan) -> String {
-        var parts = [String(localized: "\(scan.folders) existing folders")]
+        var parts = [String(localized: "\(scan.folders + plan.keptFolders) existing folders")]
         if plan.tooNew > 0 { parts.append(String(localized: "\(plan.tooNew) newer files")) }
         if scan.ignored > 0 {
             parts.append(String(localized: "\(scan.ignored) links, unfinished downloads or app libraries"))
@@ -277,5 +316,19 @@ struct RootView: View {
         }
         .frame(width: 300)
         .frame(maxHeight: 360)
+    }
+}
+
+extension FolderColor {
+    var color: Color {
+        switch self {
+        case .gray: .gray
+        case .green: .green
+        case .purple: .purple
+        case .blue: .blue
+        case .yellow: .yellow
+        case .red: .red
+        case .orange: .orange
+        }
     }
 }

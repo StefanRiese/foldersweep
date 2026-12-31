@@ -6,6 +6,8 @@ public struct Failure: Identifiable, Hashable, Sendable {
         case gone
         /// Another file is now at its old place.
         case occupied
+        /// The original has changed or is gone.
+        case noDuplicate
         case system(String)
     }
 
@@ -24,17 +26,17 @@ public struct Outcome: Sendable {
     public var failures: [Failure] = []
 }
 
-/// Moves files and moves them back. Never overwrites and never deletes a file.
+/// Moves files and whole folders, and moves them back. Never overwrites and never deletes a file.
 public struct Mover: Sendable {
     private let history: History
     private var files: FileManager { .default }
 
     public init(history: History) { self.history = history }
 
-    public func sort(_ items: [PlannedItem], in root: URL) throws -> Outcome {
+    public func sort(_ items: [PlannedItem], in root: URL, colors: Bool = false) throws -> Outcome {
         var taken: Set<String> = []
         var batch = Batch(root: root, moves: items.map {
-            Move(from: $0.item.url, to: freeURL(for: $0.item.name, in: root.appending(path: $0.folder), &taken))
+            Move(from: $0.item.url, to: freeURL(for: $0.item, in: root.appending(path: $0.folder), &taken))
         })
         guard !batch.moves.isEmpty else { return Outcome() }
         batch.createdFolders = missingFolders(for: batch.moves, below: root)
@@ -52,8 +54,9 @@ public struct Mover: Sendable {
                 outcome.failures.append(Failure(name: move.from.lastPathComponent, reason: .system(error.localizedDescription)))
             }
         }
-        if !outcome.failures.isEmpty {
-            removeEmpty(batch.createdFolders)
+        if !outcome.failures.isEmpty { removeEmpty(batch.createdFolders) }
+        if colors { batch.coloredFolders = color(done, below: root) }
+        if !outcome.failures.isEmpty || batch.coloredFolders?.isEmpty == false {
             batch.moves = done
             try history.save(batch)
         }
@@ -90,8 +93,37 @@ public struct Mover: Sendable {
         removeEmpty(batch.createdFolders)
         var rest = batch
         rest.moves = left
+        if left.isEmpty { try removeColors(of: batch) }
         try history.save(rest)
         return outcome
+    }
+
+    /// Colors every folder on the way to a moved file. Returns those that had no color before.
+    private func color(_ moves: [Move], below root: URL) -> [URL] {
+        var seen: Set<URL> = []
+        var colored: [URL] = []
+        for move in moves {
+            var folder = move.to.deletingLastPathComponent()
+            while folder.path.count > root.path.count, seen.insert(folder).inserted {
+                if color(of: folder, below: root).paint(folder) { colored.append(folder) }
+                folder = folder.deletingLastPathComponent()
+            }
+        }
+        return colored
+    }
+
+    private func color(of folder: URL, below root: URL) -> FolderColor {
+        FolderColor(folder: String(folder.path.dropFirst(root.path.count).drop { $0 == "/" }))
+    }
+
+    /// Folders that another sort still uses keep their color.
+    private func removeColors(of batch: Batch) throws {
+        let others = try history.load().filter { $0.id != batch.id }.flatMap(\.moves)
+        for folder in batch.coloredFolders ?? [] where exists(folder) {
+            if !others.contains(where: { $0.to.path.hasPrefix(folder.path + "/") }) {
+                color(of: folder, below: batch.root).remove(from: folder)
+            }
+        }
     }
 
     /// Also true for a broken link, unlike FileManager.fileExists.
@@ -100,9 +132,11 @@ public struct Mover: Sendable {
     }
 
     /// Adds a number like Finder does when the name is taken, on disk or by another file of this sort.
-    private func freeURL(for name: String, in folder: URL, _ taken: inout Set<String>) -> URL {
-        let ext = (name as NSString).pathExtension
-        let stem = (name as NSString).deletingPathExtension
+    private func freeURL(for item: Item, in folder: URL, _ taken: inout Set<String>) -> URL {
+        let name = item.name
+        // The end of a folder name such as "Tool v1.2" is no extension.
+        let ext = item.folder == nil ? (name as NSString).pathExtension : ""
+        let stem = item.folder == nil ? (name as NSString).deletingPathExtension : name
         var url = folder.appending(path: name)
         var number = 2
         // Mac volumes usually ignore case.

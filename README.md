@@ -4,7 +4,7 @@
 
 # Sort Buddy
 
-A Mac app that tidies up Downloads and Documents. It reads your files, keeps related ones together
+A Mac app that tidies up Downloads, Documents and the Desktop. It reads your files, keeps related ones together
 and recommends folders.
 
 [![Build](https://github.com/StefanRiese/sortbuddy/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/StefanRiese/sortbuddy/actions/workflows/build.yml)
@@ -29,7 +29,7 @@ Try the demo first.
 2. Open it. macOS blocks it the first time, because it is not signed with a paid Apple account.
 3. Go to System Settings › Privacy & Security, scroll down and click *Open Anyway*.
 
-macOS asks for access to Downloads and Documents. After an update it may ask again.
+macOS asks for access to Downloads, Documents and the Desktop. After an update it may ask again.
 
 To build it yourself, on a Mac with Xcode:
 
@@ -42,7 +42,7 @@ To try it with made-up files in a temporary folder: `open "build/Sort Buddy.app"
 
 ## Use it
 
-1. Choose Downloads or Documents. Sort Buddy reads the files and shows where each one will go.
+1. Choose Downloads, Documents or Desktop. Sort Buddy reads the files and shows where each one will go.
 2. Accept a recommended folder if it suits you.
 3. Untick what should stay, or pick another folder. Space shows a preview of the selected file.
 4. Click *Sort*. The arrow in the toolbar undoes this or an earlier sort.
@@ -53,7 +53,7 @@ The app is in English and German and follows the language of the Mac.
 
 Files stay inside the folder they are in. Only folders that are needed are created.
 
-The first match decides: your own rules, then the topic, then the kind of file.
+The first match decides: duplicates, your own rules, then the topic, then the kind of file.
 
 ### Topics
 
@@ -66,6 +66,23 @@ Sort Buddy reads PDFs, pictures and text documents, with text recognition where 
 German and English terms. Of spreadsheets and presentations only the name counts. If the terms give no clear
 answer, Apple's language model on the Mac is asked. That needs macOS 26 with Apple Intelligence switched on.
 Files that are only in iCloud are not downloaded for this.
+
+### Subfolders
+
+Sort Buddy looks into subfolders, but only ever moves them as a whole. A folder goes where its name or most of the
+documents in it belong, or else where most of its files belong: `robot-arm` with STL files to `3D-Modelle/robot-arm`.
+
+- Extracted archives, which have a zip of the same name next to them, are ticked. The zip is marked as already
+  extracted, so you can decide if you still need it.
+- Other folders are ticked in Downloads. In Documents and on the Desktop you probably made them on purpose, so they
+  are listed without a tick.
+- Folders with mixed content, software projects and the folders that Sort Buddy sorts into stay where they are.
+
+### Duplicates
+
+Files with exactly the same content go to `Duplikate`, also if the first one was sorted earlier. The oldest one is
+sorted as usual. The list shows duplicates first, highlighted and with the file they equal. You can move
+one or all of them to the Trash right there, or sort them into `Duplikate` and decide later.
 
 ### Recommended folders
 
@@ -100,17 +117,22 @@ Under *Options*:
 
 - **Folders:** by kind, or divided further by year (`Bilder/2026`) or month (`Bilder/2026-12`).
   Downloads count from the day they arrived, documents from their last change.
+- **Collect duplicates in one folder:** can be switched off.
 - **Sort by topic:** can be switched off.
 - **Rules:** files with "Telekom" in the name or content go to `Verträge/Telekom`, for example.
+- **Color folders in Finder:** the folders that files are sorted into get a color. Money is green, health red,
+  contracts, insurance and authorities orange, other topics yellow, your own rules purple, kinds blue, and
+  Archive, Programme and Sonstiges gray. Folders with a color or tag of your own keep it.
 - **Leave files newer than** a day, a week or 30 days.
 
 ## What protects your files
 
 - Nothing moves before you click *Sort*.
-- No file is ever deleted or overwritten. If a name is taken, the file gets a number.
+- No file is ever overwritten, and nothing is deleted on its own. Only duplicates can be moved to the Trash, when you
+  click that. The app checks again before that the original is still there and the same. If a name is taken, the file gets a number.
 - Every sort is written down before it starts, so it can be undone even after a crash.
   The last 50 are kept in `~/Library/Application Support/Sort Buddy`.
-- Existing folders and what is in them, links, unfinished downloads and app libraries,
+- Folders are never taken apart or merged. Software projects, links, unfinished downloads and app libraries,
   such as a Photos library, stay where they are.
 - Nothing leaves the Mac. To read each file only once, the app keeps the beginning of its text in
   `~/Library/Application Support/Sort Buddy/documents.json`, which only your account can read.

@@ -14,9 +14,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  build:
     runs-on: macos-26
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -30,12 +30,6 @@ jobs:
           python3 scripts/check-translation.py .build/texts
       - run: swift test --skip-build --no-parallel
         timeout-minutes: 5
-
-  app:
-    runs-on: macos-26
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
       - name: Build app
         run: |
           scripts/build-app.sh

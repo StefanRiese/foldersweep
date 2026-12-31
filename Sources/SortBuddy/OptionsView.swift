@@ -17,6 +17,10 @@ struct OptionsView: View {
                 Text("1 week").tag(7)
                 Text("30 days").tag(30)
             }
+            Toggle("Color folders in Finder", isOn: $settings.colorsFolders)
+                .help("Colors the folders that files are sorted into. Folders with a color or tag of your own keep it.")
+            Toggle("Collect duplicates in one folder", isOn: $settings.collectsDuplicates)
+                .help("Files with exactly the same content go to the folder Duplikate. Nothing is deleted.")
             Toggle("Sort by topic", isOn: $settings.readsFiles)
             Text("Reads documents, scans and pictures. Nothing leaves this Mac.")
                 .font(.caption).foregroundStyle(.secondary)

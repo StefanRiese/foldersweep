@@ -12,6 +12,8 @@ public struct Batch: Codable, Identifiable, Hashable, Sendable {
     public var root: URL
     public var moves: [Move]
     public var createdFolders: [URL] = []
+    /// Folders that got a color. Missing in the history of version 0.1.
+    public var coloredFolders: [URL]?
 }
 
 public struct History: Sendable {

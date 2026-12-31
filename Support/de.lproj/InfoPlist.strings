@@ -1,2 +1,3 @@
 "NSDownloadsFolderUsageDescription" = "Sort Buddy zeigt die Dateien in „Downloads“ und verschiebt die ausgewählten in Unterordner.";
 "NSDocumentsFolderUsageDescription" = "Sort Buddy zeigt die Dateien in „Dokumente“ und verschiebt die ausgewählten in Unterordner.";
+"NSDesktopFolderUsageDescription" = "Sort Buddy zeigt die Dateien auf dem Schreibtisch und verschiebt die ausgewählten in Unterordner.";

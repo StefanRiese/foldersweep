@@ -9,13 +9,16 @@ import Testing
     defer { try? FileManager.default.removeItem(at: model.sources[0].url.deletingLastPathComponent()) }
     await model.refresh()
     let plan = try #require(model.plan(for: model.source))
-    #expect(plan.items.count == 18)
+    #expect(plan.items.count == 22)
     let folders = Dictionary(uniqueKeysWithValues: plan.items.map { ($0.item.name, $0.folder) })
     #expect(folders["Rechnung 2026-11.pdf"] == "Rechnungen")
     #expect(folders["Boarding Pass.pdf"] == "Reisen und Tickets")
     #expect(folders["Manual M1.pdf"] == "Anleitungen")
     #expect(folders["Krankenkasse Bescheid.pdf"] == "Krankenkasse")
     #expect(folders["Krankenkasse Karte.png"] == "Krankenkasse")
+    #expect(folders["bracket (1).stl"] == "Duplikate" || folders["bracket.stl"] == "Duplikate")
+    #expect(folders["robot-arm"] == "3D-Modelle")
+    #expect(folders["Barmer 2025"] == "Krankenkasse")
     let recommendation = try #require(model.recommendations.first)
     #expect(recommendation.name.contains("Nordwind") && recommendation.count == 3)
     model.accept(recommendation)
@@ -29,7 +32,7 @@ import Testing
     #expect(model.plan(for: model.source)?.items.count == 1)
 
     await model.undo(try #require(model.batches.first))
-    #expect(model.plan(for: model.source)?.items.count == 18)
+    #expect(model.plan(for: model.source)?.items.count == 22)
     #expect(model.batches.isEmpty)
 }
 
@@ -42,8 +45,8 @@ import Testing
     }
     try Data().write(to: root.appending(path: "a.pdf"))
     let scan = try Scanner.scan(Source(name: "", url: root, usesDateAdded: true))
-    #expect(scan.items.map(\.name) == ["a.pdf", "Tool.app"])
-    #expect(scan.folders == 1 && scan.ignored == 1)
+    #expect(scan.items.map(\.name) == ["a.pdf", "Folder", "Tool.app"])
+    #expect(scan.folders == 0 && scan.ignored == 1)
     #expect(abs(scan.items[0].date.timeIntervalSinceNow) < 60)
 }
 
@@ -66,4 +69,44 @@ import Testing
     let layer = PDFDocument(url: url)?.string ?? ""
     #expect(!layer.contains("Konto"))
     #expect(await TopicAnalyzer.analyze(url).topic == .bank)
+}
+
+/// Finder's colors only exist on the Mac.
+@Test func colorsFolders() throws {
+    let base = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: base) }
+    let root = base.appending(path: "Downloads")
+    for name in ["Bilder", "Audio"] {
+        try FileManager.default.createDirectory(at: root.appending(path: name), withIntermediateDirectories: true)
+    }
+    func label(_ name: String) throws -> Int {
+        // A new URL, because the old one remembers its values.
+        try URL(filePath: root.appending(path: name).path).resourceValues(forKeys: [.labelNumberKey]).labelNumber ?? 0
+    }
+    try (root.appending(path: "Audio") as NSURL).setResourceValue(6, forKey: .labelNumberKey)
+    for name in ["a.jpg", "b.mp3", "c.pdf"] { try Data().write(to: root.appending(path: name)) }
+    let items = Plan(items: try Scanner.scan(Source(name: "", url: root, usesDateAdded: false)).items,
+                     settings: Settings()).moving
+    let history = History(folder: base.appending(path: "Support"))
+    _ = try Mover(history: history).sort(items, in: root, colors: true)
+    #expect(try label("Bilder") == FolderColor.blue.rawValue)
+    #expect(try label("PDFs") == FolderColor.blue.rawValue)
+    #expect(try label("Audio") == 6)
+    let batch = try #require(try history.load().first)
+    _ = try Mover(history: history).undo(batch)
+    #expect(try label("Bilder") == 0)
+    #expect(try label("Audio") == 6)
+}
+
+@MainActor @Test func trashesADuplicateOfTheDemo() async throws {
+    let model = try SortModel.demo()
+    defer { try? FileManager.default.removeItem(at: model.sources[0].url.deletingLastPathComponent()) }
+    await model.refresh()
+    let first = try #require(model.plan(for: model.source).map { model.groups(of: $0) }?.first)
+    #expect(first.folder == DuplicateFinder.folder && first.items.count == 1)
+    let original = try #require(model.original(of: first.items[0].item))
+    await model.trash(first.items)
+    #expect(model.report?.failures.isEmpty == true)
+    #expect(!FileManager.default.fileExists(atPath: first.items[0].item.url.path))
+    #expect(FileManager.default.fileExists(atPath: original.path))
 }

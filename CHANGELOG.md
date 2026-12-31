@@ -5,6 +5,16 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
+### Added
+
+- Looks into subfolders and moves them as a whole, by topic or by kind. Knows folders that were extracted from
+  an archive next to them.
+- Colors the folders in Finder that files are sorted into.
+- Desktop.
+- Highlights duplicate files, to move them to the Trash or to the folder `Duplikate`.
+
 ## [0.1.0] - 2026-12-31
 
 ### Added

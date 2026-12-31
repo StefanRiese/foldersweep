@@ -117,6 +117,13 @@ public enum Topic: String, CaseIterable, Codable, Sendable {
         return ranking[0].score >= 4 && ranking[0].score >= ranking[1].score + 2 ? ranking[0].topic : nil
     }
 
+    /// What a folder is about: its name decides, or else more than half of the documents in it.
+    public static func common(folder: String, topics: [Topic?]) -> Topic? {
+        if let topic = suggest(name: folder + ".", text: "") { return topic }
+        let counts = Dictionary(grouping: topics.compactMap { $0 }, by: { $0 }).mapValues(\.count)
+        return counts.first { $0.value * 2 > topics.count }?.key
+    }
+
     /// Lower case without accents, one space between words and around the text.
     static func normalize(_ text: String) -> String {
         let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
