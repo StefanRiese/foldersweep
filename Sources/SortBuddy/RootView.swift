@@ -329,7 +329,7 @@ struct RootView: View {
             Button { showsOptions.toggle() } label: { Label("Options", systemImage: "slider.horizontal.3") }
                 .help("Folders and rules")
                 .disabled(model.isMoving)
-                .popover(isPresented: $showsOptions, arrowEdge: .bottom) { OptionsView(settings: $model.settings) }
+                .popover(isPresented: $showsOptions, arrowEdge: .bottom) { OptionsView(settings: $model.settings, updater: updater) }
             Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 .help("Read the folders again")
                 .disabled(isBusy)

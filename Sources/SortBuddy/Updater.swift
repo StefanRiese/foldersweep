@@ -13,6 +13,20 @@ final class Updater {
         case failed(String)
     }
 
+    /// When the app looks for updates by itself.
+    enum Schedule: String, CaseIterable {
+        case launch, daily, never
+
+        func isDue(last: Date?) -> Bool {
+            switch self {
+            case .launch: true
+            // Also after the clock was set back.
+            case .daily: abs((last ?? .distantPast).timeIntervalSinceNow) > 24 * 3600
+            case .never: false
+            }
+        }
+    }
+
     /// Only updates with this signature are installed: made with the certificate in Support/signing-cert.pem.
     nonisolated static let requirement =
         #"identifier "io.github.stefanriese.sortbuddy" and certificate leaf = H"3e40a2767d3817f2c68de7feb99e09ef8ce3e91f""#
@@ -24,24 +38,29 @@ final class Updater {
     /// Stays set when the window with the news is closed, for the button in the toolbar.
     private(set) var release: Release?
     var showsWindow = false
-    var isAutomatic: Bool {
-        didSet { defaults.set(!isAutomatic, forKey: "noUpdateCheck") }
+    var schedule: Schedule {
+        didSet { defaults.set(schedule.rawValue, forKey: "updateSchedule") }
     }
 
     let current = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
     private let defaults: UserDefaults
+    private var hasLooked = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        isAutomatic = !defaults.bool(forKey: "noUpdateCheck")
+        schedule = defaults.string(forKey: "updateSchedule").flatMap(Schedule.init)
+            // Version 0.3.0 could only switch it off.
+            ?? (defaults.bool(forKey: "noUpdateCheck") ? .never : .daily)
     }
 
     // MARK: Checking
 
-    /// At most once a day. Says nothing unless there is an update.
+    /// Once after the launch. Says nothing unless there is an update.
     func checkInBackground() async {
-        let last = defaults.object(forKey: "lastUpdateCheck") as? Date ?? .distantPast
-        guard isAutomatic, state == .idle, abs(last.timeIntervalSinceNow) > 24 * 3600 else { return }
+        // The window can be closed and opened again without a new launch.
+        guard !hasLooked, state == .idle else { return }
+        hasLooked = true
+        guard schedule.isDue(last: defaults.object(forKey: "lastUpdateCheck") as? Date) else { return }
         await check()
         if case .available = state { return }
         state = .idle

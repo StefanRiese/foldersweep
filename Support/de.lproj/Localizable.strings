@@ -81,7 +81,10 @@
 "Restarting…" = "Neustart …";
 "The update did not work" = "Das Update hat nicht geklappt";
 "Open the download page" = "Download-Seite öffnen";
-"Check once a day" = "Einmal täglich suchen";
+"Check for updates" = "Nach Updates suchen";
+"At every launch" = "Bei jedem Start";
+"Once a day" = "Einmal täglich";
+"Never" = "Nie";
 "Close" = "Schließen";
 "Install and Restart" = "Installieren und neu starten";
 "Check for Updates…" = "Nach Updates suchen …";

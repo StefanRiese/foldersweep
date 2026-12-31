@@ -3,6 +3,7 @@ import SwiftUI
 
 struct OptionsView: View {
     @Binding var settings: SortCore.Settings
+    let updater: Updater
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -50,6 +51,8 @@ struct OptionsView: View {
             .textFieldStyle(.roundedBorder)
             .frame(maxHeight: 220)
             Button("Add Rule", systemImage: "plus") { settings.rules.append(Rule(text: "", folder: "")) }
+            Divider()
+            SchedulePicker(updater: updater)
         }
         .padding(16)
         .frame(width: 420)

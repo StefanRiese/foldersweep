@@ -34,6 +34,25 @@ import Testing
         NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))?["CFBundleShortVersionString"] as? String
     }
 
+    @Test func scheduleOfTheCheck() {
+        let (now, old) = (Date.now, Date.now.addingTimeInterval(-25 * 3600))
+        #expect(Updater.Schedule.launch.isDue(last: now))
+        #expect(!Updater.Schedule.daily.isDue(last: now))
+        #expect(Updater.Schedule.daily.isDue(last: old) && Updater.Schedule.daily.isDue(last: nil))
+        #expect(!Updater.Schedule.never.isDue(last: nil))
+    }
+
+    @MainActor @Test func scheduleIsRemembered() throws {
+        let suite = "sortbuddy-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(Updater(defaults: defaults).schedule == .daily)
+        defaults.set(true, forKey: "noUpdateCheck") // switched off in version 0.3.0
+        #expect(Updater(defaults: defaults).schedule == .never)
+        Updater(defaults: defaults).schedule = .launch
+        #expect(Updater(defaults: defaults).schedule == .launch)
+    }
+
     @Test func onlyAGoodUpdateReplacesTheApp() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let old = try makeApp("0.1.0", in: "old").app

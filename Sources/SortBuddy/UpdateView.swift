@@ -32,7 +32,7 @@ struct UpdateView: View {
                 Link("Open the download page", destination: Updater.page)
             }
             HStack {
-                Toggle("Check once a day", isOn: $updater.isAutomatic)
+                SchedulePicker(updater: updater).fixedSize()
                 Spacer()
                 Button("Close") { updater.showsWindow = false }.keyboardShortcut(.cancelAction)
                 if case .available(let release) = updater.state {
@@ -47,7 +47,7 @@ struct UpdateView: View {
             .disabled(updater.state == .downloading || updater.state == .restarting)
         }
         .padding(20)
-        .frame(width: 440)
+        .frame(width: 520)
         .interactiveDismissDisabled(updater.state == .downloading || updater.state == .restarting)
     }
 
@@ -67,4 +67,16 @@ struct UpdateView: View {
     }
 
     private func title(_ text: LocalizedStringKey) -> some View { Text(text).font(.title3).bold() }
+}
+
+struct SchedulePicker: View {
+    @Bindable var updater: Updater
+
+    var body: some View {
+        Picker("Check for updates", selection: $updater.schedule) {
+            Text("At every launch").tag(Updater.Schedule.launch)
+            Text("Once a day").tag(Updater.Schedule.daily)
+            Text("Never").tag(Updater.Schedule.never)
+        }
+    }
 }

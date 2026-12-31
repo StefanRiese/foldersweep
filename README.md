@@ -31,8 +31,8 @@ Try the demo first.
 
 macOS asks for access to Downloads, Documents and the Desktop.
 
-The app looks for a new version once a day and installs it when you click *Install and Restart*. You can also use
-*Check for Updates…* in the app menu, and switch the daily check off there. Versions before 0.3.0 cannot do this,
+The app looks for a new version and installs it when you click *Install and Restart*. Under *Options* you choose if it
+looks at every launch, once a day or never. You can also use *Check for Updates…* in the app menu. Versions before 0.3.0 cannot do this,
 so replace those by hand once.
 
 To build it yourself, on a Mac with Xcode:
