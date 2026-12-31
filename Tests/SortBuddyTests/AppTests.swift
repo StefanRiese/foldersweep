@@ -110,3 +110,35 @@ import Testing
     #expect(!FileManager.default.fileExists(atPath: first.items[0].item.url.path))
     #expect(FileManager.default.fileExists(atPath: original.path))
 }
+
+@MainActor @Test func ownFoldersAreRemembered() async throws {
+    let base = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
+    let suite = "sortbuddy-test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer {
+        try? FileManager.default.removeItem(at: base)
+        defaults.removePersistentDomain(forName: suite)
+    }
+    let (first, own) = (base.appending(path: "First"), base.appending(path: "Scans"))
+    for folder in [first, own] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    try Data("x".utf8).write(to: own.appending(path: "a.mp3"))
+    func makeModel() -> SortModel {
+        SortModel(sources: [Source(name: "First", url: first, usesDateAdded: false)],
+                  support: base.appending(path: "Support"), defaults: defaults)
+    }
+    let model = makeModel()
+    model.addFolders([own])
+    #expect(model.source.name == "Scans" && model.folderProblem == nil)
+    model.addFolders([own])
+    #expect(model.sources.count == 2 && model.folderProblem != nil)
+
+    let next = makeModel()
+    #expect(next.sources.map(\.name) == ["First", "Scans"])
+    await next.refresh()
+    next.sourceID = next.sources[1].id
+    #expect(next.plan(for: next.source)?.items.map(\.folder) == ["Audio"])
+    await next.sort()
+    #expect(FileManager.default.fileExists(atPath: own.appending(path: "Audio/a.mp3").path))
+    next.removeFolder(next.source)
+    #expect(next.sources.count == 1 && makeModel().sources.count == 1)
+}

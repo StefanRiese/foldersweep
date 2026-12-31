@@ -11,15 +11,18 @@ public struct Source: Identifiable, Hashable, Sendable {
     public var ticksFolders: Bool
     /// Name of the SF Symbol in the sidebar.
     public var symbol: String
+    /// Added by the user.
+    public var isOwn: Bool
     public var id: URL { url }
 
     public init(name: String, url: URL, usesDateAdded: Bool, ticksFolders: Bool = false,
-                symbol: String = "folder") {
+                symbol: String = "folder", isOwn: Bool = false) {
         self.name = name
         self.url = url
         self.usesDateAdded = usesDateAdded
         self.ticksFolders = ticksFolders
         self.symbol = symbol
+        self.isOwn = isOwn
     }
 }
 
@@ -62,7 +65,8 @@ public enum Scanner {
     private static let unfinished: Set = ["crdownload", "download", "part", "partial", "opdownload", "icloud"]
 
     /// Lists what lies directly in the folder. Subfolders are looked at, but never taken apart.
-    public static func scan(_ source: Source) throws -> Scan {
+    /// Folders that hold one of `others` stay, because those are sorted on their own.
+    public static func scan(_ source: Source, others: [URL] = []) throws -> Scan {
         var scan = Scan()
         let names = try FileManager.default.contentsOfDirectory(atPath: source.url.path)
         let archives = Set(names.compactMap(archiveStem))
@@ -77,6 +81,10 @@ public enum Scanner {
                 scan.ignored += 1
             } else if traits.isDirectory && !traits.isPackage {
                 let isExtracted = archives.contains(name.lowercased())
+                if others.contains(where: { OwnFolder.contains(url, $0) }) {
+                    scan.folders += 1
+                    continue
+                }
                 guard let content = FolderContent(of: url, isExtracted: isExtracted) else {
                     scan.folders += 1
                     continue

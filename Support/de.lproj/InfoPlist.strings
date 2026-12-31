@@ -1,3 +1,5 @@
 "NSDownloadsFolderUsageDescription" = "Sort Buddy zeigt die Dateien in „Downloads“ und verschiebt die ausgewählten in Unterordner.";
 "NSDocumentsFolderUsageDescription" = "Sort Buddy zeigt die Dateien in „Dokumente“ und verschiebt die ausgewählten in Unterordner.";
 "NSDesktopFolderUsageDescription" = "Sort Buddy zeigt die Dateien auf dem Schreibtisch und verschiebt die ausgewählten in Unterordner.";
+"NSRemovableVolumesUsageDescription" = "Sort Buddy zeigt die Dateien in dem Ordner, den du hinzugefügt hast, und verschiebt die ausgewählten in Unterordner.";
+"NSNetworkVolumesUsageDescription" = "Sort Buddy zeigt die Dateien in dem Ordner, den du hinzugefügt hast, und verschiebt die ausgewählten in Unterordner.";

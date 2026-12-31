@@ -5,6 +5,18 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- Updates inside the app: looks for a new version once a day and installs it with one click.
+- Own folders in the sidebar, also on external and network drives.
+
+### Changed
+
+- Releases are signed with a fixed certificate, so macOS keeps the access to the folders after an update.
+  Coming from an older version, it asks once more.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

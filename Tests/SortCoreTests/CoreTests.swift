@@ -195,6 +195,35 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     #expect(loop.moved == 0)
 }
 
+@Test func checksOwnFolders() throws {
+    let box = try Sandbox()
+    for path in ["Good", "Project/.git", "Tool.app/Contents", ".hidden/in", "Library/Caches",
+                 "Library/Mobile Documents/com~apple~CloudDocs/Scans"] { try box.folder(path) }
+    try box.write("file.pdf")
+    func problem(_ path: String, listed: [String] = []) -> FolderProblem? {
+        OwnFolder.problem(with: box.root.appending(path: path), listed: listed.map { box.root.appending(path: $0) },
+                          home: box.root)
+    }
+    #expect(problem("Good") == nil)
+    #expect(problem("Library/Mobile Documents/com~apple~CloudDocs/Scans") == nil)
+    #expect(problem("Good", listed: ["Good"]) == .alreadyListed)
+    #expect(problem("none") == .missing && problem("file.pdf") == .missing)
+    for path in ["Project", "Tool.app", "Tool.app/Contents", ".hidden/in", "Library", "Library/Caches", ""] {
+        #expect(problem(path) == .notForSorting, "\(path)")
+    }
+    for path in ["/", "/usr", "/usr/lib", box.base.path] {
+        #expect(OwnFolder.problem(with: URL(filePath: path), listed: [], home: box.root) == .notForSorting, "\(path)")
+    }
+}
+
+@Test func foldersInTheSidebarStay() throws {
+    let box = try Sandbox()
+    try box.write("Scans/a.jpg"); try box.write("Work/In/b.jpg"); try box.write("Trip/c.jpg"); try box.write("Scans 2/d.jpg")
+    let others = [box.root.appending(path: "Scans"), box.root.appending(path: "Work/In"), box.base]
+    let scan = try Scanner.scan(box.source, others: others)
+    #expect(scan.items.map(\.name) == ["Scans 2", "Trip"] && scan.folders == 2)
+}
+
 @Test func scanReportsAMissingFolder() throws {
     let box = try Sandbox()
     #expect(throws: (any Error).self) {

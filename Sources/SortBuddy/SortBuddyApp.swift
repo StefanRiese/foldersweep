@@ -5,6 +5,8 @@ import SwiftUI
 @main
 struct SortBuddyApp: App {
     @State private var model: SortModel
+    @State private var updater = Updater()
+    private let isDemo = CommandLine.arguments.contains("--demo")
 
     init() {
         let model: SortModel
@@ -28,7 +30,8 @@ struct SortBuddyApp: App {
 
     var body: some Scene {
         Window("Sort Buddy", id: "main") {
-            RootView(model: model)
+            RootView(model: model, updater: updater)
+                .task { if !isDemo { await updater.checkInBackground() } }
                 .frame(minWidth: 820, minHeight: 520)
                 .task { await model.refresh() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -36,5 +39,10 @@ struct SortBuddyApp: App {
                 }
         }
         .defaultSize(width: 1100, height: 760)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Task { await updater.checkNow() } }
+            }
+        }
     }
 }

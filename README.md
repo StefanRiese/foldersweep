@@ -29,7 +29,11 @@ Try the demo first.
 2. Open it. macOS blocks it the first time, because it is not signed with a paid Apple account.
 3. Go to System Settings › Privacy & Security, scroll down and click *Open Anyway*.
 
-macOS asks for access to Downloads, Documents and the Desktop. After an update it may ask again.
+macOS asks for access to Downloads, Documents and the Desktop.
+
+The app looks for a new version once a day and installs it when you click *Install and Restart*. You can also use
+*Check for Updates…* in the app menu, and switch the daily check off there. Versions before 0.3.0 cannot do this,
+so replace those by hand once.
 
 To build it yourself, on a Mac with Xcode:
 
@@ -42,7 +46,7 @@ To try it with made-up files in a temporary folder: `open "build/Sort Buddy.app"
 
 ## Use it
 
-1. Choose Downloads, Documents or Desktop. Sort Buddy reads the files and shows where each one will go.
+1. Choose Downloads, Documents, Desktop or a folder of your own (*Add Folder…*, or drag it into the sidebar). Sort Buddy reads the files and shows where each one will go.
 2. Accept a recommended folder if it suits you.
 3. Untick what should stay, or pick another folder. Space shows a preview of the selected file.
 4. Click *Sort*. The arrow in the toolbar undoes this or an earlier sort.
@@ -134,7 +138,8 @@ Under *Options*:
   The last 50 are kept in `~/Library/Application Support/Sort Buddy`.
 - Folders are never taken apart or merged. Software projects, links, unfinished downloads and app libraries,
   such as a Photos library, stay where they are.
-- Nothing leaves the Mac. To read each file only once, the app keeps the beginning of its text in
+- No folder that belongs to macOS, an app or a software project can be added, nor your whole home folder.
+- Nothing about your files leaves the Mac. The app only asks GitHub for new versions. To read each file only once, the app keeps the beginning of its text in
   `~/Library/Application Support/Sort Buddy/documents.json`, which only your account can read.
 
 What comes next is in the [plan](PLAN.md).
@@ -154,7 +159,8 @@ Mac with Apple silicon and macOS 15 or newer. Built with Swift, SwiftUI, PDFKit 
 1. Raise both versions in `Support/Info.plist` and add a section for it to `CHANGELOG.md`.
 2. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`
 
-GitHub tests and builds the app and attaches it to the release.
+GitHub tests, builds and signs the app and attaches it to the release. The app only accepts updates signed with the
+key of `Support/signing-cert.pem`. The key is in the repo secrets `SIGNING_P12` and `SIGNING_PASSWORD`.
 
 ## License
 

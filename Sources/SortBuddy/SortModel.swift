@@ -26,7 +26,9 @@ final class SortModel {
         var failures: [Failure]
     }
 
-    let sources: [Source]
+    private(set) var sources: [Source]
+    /// Why the last folder could not be added.
+    var folderProblem: String?
     var sourceID: URL { didSet {
             search = ""
             report = nil
@@ -67,7 +69,8 @@ final class SortModel {
     private var stopsReading = false
 
     init(sources: [Source], support: URL, defaults: UserDefaults? = nil) {
-        self.sources = sources
+        let own = defaults?.stringArray(forKey: "folders") ?? []
+        self.sources = sources + own.map { Self.ownSource(URL(filePath: $0, directoryHint: .isDirectory)) }
         history = History(folder: support)
         cache = DocumentCache(folder: support)
         self.defaults = defaults
@@ -147,6 +150,47 @@ final class SortModel {
 
     func hasOwnFolder(_ item: PlannedItem) -> Bool { choices[item.id]?.folder != nil }
 
+    // MARK: Own folders
+
+    private static func ownSource(_ url: URL) -> Source {
+        Source(name: FileManager.default.displayName(atPath: url.path), url: url, usesDateAdded: true, isOwn: true)
+    }
+
+    func addFolders(_ urls: [URL]) {
+        var problems: [String] = []
+        for url in urls {
+            // The same spelling as everywhere else, without a slash at the end.
+            let folder = URL(filePath: url.path, directoryHint: .isDirectory)
+            if let problem = OwnFolder.problem(with: folder, listed: sources.map(\.url), home: .homeDirectory) {
+                problems.append("\(folder.lastPathComponent): \(problem.text)")
+            } else {
+                sources.append(Self.ownSource(folder))
+                sourceID = folder
+            }
+        }
+        if !problems.isEmpty { folderProblem = problems.joined(separator: "\n") }
+        saveFolders()
+        Task { await refreshWhenIdle() }
+    }
+
+    /// Only takes it out of the sidebar. Nothing in the folder changes.
+    func removeFolder(_ source: Source) {
+        guard source.isOwn, !isMoving else { return }
+        if sourceID == source.id { sourceID = sources[0].id }
+        sources.removeAll { $0.id == source.id }
+        states[source.id] = nil
+        plans[source.id] = nil
+        saveFolders()
+        Task { await refreshWhenIdle() }
+    }
+
+    private func saveFolders() { defaults?.set(sources.filter(\.isOwn).map(\.url.path), forKey: "folders") }
+
+    private func refreshWhenIdle() async {
+        while isMoving || isRefreshing || reading != nil { try? await Task.sleep(for: .milliseconds(200)) }
+        await refresh()
+    }
+
     // MARK: Disk
 
     func refresh() async {
@@ -159,15 +203,24 @@ final class SortModel {
 
     private func reload() async {
         for source in sources {
-            states[source.id] = await Task.detached {
-                do { return .ready(try Scanner.scan(source)) } catch { return .failed(error.localizedDescription) }
-            }.value
+            let result = await scan(source)
+            // It may have been removed in the meantime.
+            if sources.contains(source) { states[source.id] = result }
         }
         let history = history
         batches = await Task.detached { (try? history.load()) ?? [] }.value
         replan()
         await findDuplicates()
         replan()
+    }
+
+    private func scan(_ source: Source) async -> State {
+        let others = sources.map(\.url).filter { $0 != source.url }
+        return await Task.detached {
+            do { return .ready(try Scanner.scan(source, others: others)) } catch {
+                return .failed(error.localizedDescription)
+            }
+        }.value
     }
 
     /// The name of the file that this one is a duplicate of.
@@ -322,6 +375,17 @@ final class SortModel {
 }
 
 func files(_ count: Int) -> String { String(localized: "\(count) files") }
+
+extension FolderProblem {
+    var text: String {
+        switch self {
+        case .missing: String(localized: "This is not a folder.")
+        case .notForSorting:
+            String(localized: "This folder belongs to macOS, an app or a software project. Nothing is moved there.")
+        case .alreadyListed: String(localized: "This folder is already in the sidebar.")
+        }
+    }
+}
 
 extension Failure.Reason {
     var text: String {

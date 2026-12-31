@@ -9,8 +9,8 @@
 	<key>CFBundleIdentifier</key><string>io.github.stefanriese.sortbuddy</string>
 	<key>CFBundleName</key><string>Sort Buddy</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.2.0</string>
-	<key>CFBundleVersion</key><string>0.2.0</string>
+	<key>CFBundleShortVersionString</key><string>0.3.0</string>
+	<key>CFBundleVersion</key><string>0.3.0</string>
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 	<key>NSHighResolutionCapable</key><true/>
@@ -18,6 +18,10 @@
 	<string>Sort Buddy lists the files in Downloads and moves the ones you choose into subfolders.</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>Sort Buddy lists the files on the Desktop and moves the ones you choose into subfolders.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Sort Buddy lists the files in the folder you added and moves the ones you choose into subfolders.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Sort Buddy lists the files in the folder you added and moves the ones you choose into subfolders.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Sort Buddy lists the files in Documents and moves the ones you choose into subfolders.</string>
 </dict>

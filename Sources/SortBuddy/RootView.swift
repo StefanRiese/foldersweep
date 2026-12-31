@@ -5,6 +5,8 @@ import SwiftUI
 
 struct RootView: View {
     @Bindable var model: SortModel
+    @Bindable var updater: Updater
+    @State private var choosesFolder = false
     @State private var selection: URL?
     @State private var preview: URL?
     @State private var showsOptions = false
@@ -17,11 +19,32 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { model.sourceID }, set: { if let id = $0 { model.sourceID = id } })) {
-                ForEach(model.sources) { source in
-                    Label(source.name, systemImage: source.symbol)
-                        .badge(model.plan(for: source)?.moving.count ?? 0)
-                        .tag(source.id)
+                ForEach(model.sources.filter { !$0.isOwn }) { sidebarRow($0) }
+                if model.sources.contains(where: \.isOwn) {
+                    Section("My Folders") {
+                        ForEach(model.sources.filter(\.isOwn)) { source in
+                            sidebarRow(source)
+                                .help(source.url.path)
+                                .contextMenu {
+                                    Button("Show in Finder") {
+                                        NSWorkspace.shared.activateFileViewerSelecting([source.url])
+                                    }
+                                    Button("Remove from Sidebar") { model.removeFolder(source) }
+                                }
+                        }
+                    }
                 }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                model.addFolders(urls)
+                return true
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button("Add Folder…", systemImage: "plus") { choosesFolder = true }
+                    .buttonStyle(.borderless)
+                    .help("Choose a folder to sort, or drag it here")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 280)
             .disabled(model.isMoving)
@@ -32,6 +55,17 @@ struct RootView: View {
         }
         .searchable(text: $model.search, prompt: "Name or folder")
         .quickLookPreview($preview)
+        .fileImporter(isPresented: $choosesFolder, allowedContentTypes: [.folder],
+                      allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { model.addFolders(urls) }
+        }
+        .alert("The folder was not added", isPresented: Binding(
+            get: { model.folderProblem != nil }, set: { if !$0 { model.folderProblem = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(verbatim: model.folderProblem ?? "")
+        }
+        .sheet(isPresented: $updater.showsWindow) { UpdateView(updater: updater, isBlocked: model.isMoving) }
         .confirmationDialog("Move \(files(doomed.count)) to the Trash?", isPresented: Binding(
             get: { !doomed.isEmpty }, set: { if !$0 { doomed = [] } })) {
             Button("Move to Trash", role: .destructive) {
@@ -42,6 +76,12 @@ struct RootView: View {
         } message: {
             Text("The originals stay. You can get the duplicates back from the Trash.")
         }
+    }
+
+    private func sidebarRow(_ source: Source) -> some View {
+        Label(source.name, systemImage: source.symbol)
+            .badge(model.plan(for: source)?.moving.count ?? 0)
+            .tag(source.id)
     }
 
     @ViewBuilder private var detail: some View {
@@ -275,6 +315,12 @@ struct RootView: View {
     // MARK: Toolbar
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if let release = updater.release {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Update") { updater.showsWindow = true }
+                    .help("Version \(release.version.description) is available")
+            }
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { showsHistory.toggle() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                 .help("Undo an earlier sort")

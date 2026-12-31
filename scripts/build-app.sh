@@ -10,7 +10,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/SortBuddy" "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
 cp -R Support/AppIcon.icns Support/en.lproj Support/de.lproj "$app/Contents/Resources/"
-# Without a certificate ("-") macOS may ask again for access to the folders after each
-# new version.
+# Releases are signed with a certificate. The app only installs updates that have it, and macOS keeps the
+# access to the folders after an update. Without one ("-") the app is only good for this Mac.
 codesign --force --sign "${SIGN_IDENTITY:--}" "$app"
 echo "Built $app"
