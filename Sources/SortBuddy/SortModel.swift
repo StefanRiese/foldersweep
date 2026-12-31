@@ -166,7 +166,10 @@ final class SortModel {
         await recommend()
         stopsReading = false
         var lastLook = Date.now
-        for (index, item) in new.enumerated() where !stopsReading && settings.readsFiles {
+        for (index, item) in new.enumerated() {
+            // Not as one condition with "&&": the compiler of Xcode 26.6 never finishes with that here.
+            if stopsReading { break }
+            if !settings.readsFiles { break }
             let (text, topic) = await TopicAnalyzer.analyze(item.url)
             documents[item.id] = self.cache.set(text, topic, for: item)
             reading?.done = index + 1
