@@ -26,8 +26,8 @@ jobs:
       - name: Build app
         run: |
           scripts/build-app.sh
-          ditto -c -k --keepParent "build/Folder Sweep.app" build/FolderSweep.zip
+          ditto -c -k --keepParent "build/Sort Buddy.app" build/SortBuddy.zip
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/FolderSweep.zip --title "Folder Sweep ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        run: gh release create "$GITHUB_REF_NAME" build/SortBuddy.zip --title "Sort Buddy ${GITHUB_REF_NAME#v}" --notes-file notes.md

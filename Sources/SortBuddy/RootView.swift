@@ -1,10 +1,10 @@
 import AppKit
-import FolderCore
+import SortCore
 import QuickLook
 import SwiftUI
 
 struct RootView: View {
-    @Bindable var model: SweepModel
+    @Bindable var model: SortModel
     @State private var selection: URL?
     @State private var preview: URL?
     @State private var showsOptions = false
@@ -40,7 +40,7 @@ struct RootView: View {
             ContentUnavailableView {
                 Label("Cannot read \(model.source.name)", systemImage: "lock")
             } description: {
-                Text("\(reason)\nAllow Folder Sweep under System Settings › Privacy & Security › Files and Folders.")
+                Text("\(reason)\nAllow Sort Buddy under System Settings › Privacy & Security › Files and Folders.")
             } actions: {
                 Button("Open System Settings") {
                     NSWorkspace.shared.open(
@@ -80,12 +80,15 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .disabled(model.isMoving)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !model.recommendations.isEmpty { recommendations }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer(scan, plan) }
     }
 
     // MARK: List
 
-    private func header(_ group: SweepModel.Group) -> some View {
+    private func header(_ group: SortModel.Group) -> some View {
         HStack(spacing: 8) {
             Toggle("Move all", isOn: Binding(
                 get: { group.items.allSatisfy(\.moves) },
@@ -139,6 +142,28 @@ struct RootView: View {
         }
     }
 
+    // MARK: Recommendations
+
+    private var recommendations: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Recommended folders", systemImage: "sparkles").font(.headline)
+            ForEach(model.recommendations) { recommendation in
+                HStack {
+                    Text(verbatim: "\(recommendation.name) · \(files(recommendation.count))")
+                    Spacer()
+                    Button("Create Folder") { model.accept(recommendation) }
+                        .help("Adds a rule. The folder is created when you sort.")
+                    Button("Do not recommend again", systemImage: "xmark") { model.decline(recommendation) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.plain)
+                        .help("Do not recommend again")
+                }
+            }
+        }
+        .padding(12)
+        .background(.bar)
+    }
+
     // MARK: Footer
 
     private func footer(_ scan: Scan, _ plan: Plan) -> some View {
@@ -154,13 +179,13 @@ struct RootView: View {
                 }
                 Spacer()
                 if model.isMoving { ProgressView().controlSize(.small) }
-                if let reading = model.reading {
+                if let reading = model.reading, reading.total > 0 {
                     ProgressView(value: Double(reading.done), total: Double(reading.total)) {
-                        Text("Reading PDFs: \(reading.done) of \(reading.total)").font(.caption)
+                        Text("Reading files: \(reading.done) of \(reading.total)").font(.caption)
                     }
                     .frame(width: 180)
                     Button("Stop") { model.stopReading() }
-                        .help("Sort the remaining PDFs without looking into them")
+                        .help("Sort the remaining files without looking into them")
                 }
                 Button("Sort \(files(moving.count))") { Task { await model.sort() } }
                     .buttonStyle(.borderedProminent)
@@ -174,7 +199,7 @@ struct RootView: View {
         .background(.bar)
     }
 
-    private func reportView(_ report: SweepModel.Report) -> some View {
+    private func reportView(_ report: SortModel.Report) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Label(report.title, systemImage: report.failures.isEmpty

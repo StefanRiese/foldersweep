@@ -1,15 +1,15 @@
-import FolderCore
+import SortCore
 import SwiftUI
 
 struct OptionsView: View {
-    @Binding var settings: FolderCore.Settings
+    @Binding var settings: SortCore.Settings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("Folders", selection: $settings.arrangement) {
-                Text("Kind").tag(FolderCore.Settings.Arrangement.kind)
-                Text("Kind / Year").tag(FolderCore.Settings.Arrangement.kindAndYear)
-                Text("Kind / Month").tag(FolderCore.Settings.Arrangement.kindAndMonth)
+                Text("Kind").tag(SortCore.Settings.Arrangement.kind)
+                Text("Kind / Year").tag(SortCore.Settings.Arrangement.kindAndYear)
+                Text("Kind / Month").tag(SortCore.Settings.Arrangement.kindAndMonth)
             }
             Picker("Leave files newer than", selection: $settings.minAgeDays) {
                 Text("Off").tag(0)
@@ -17,19 +17,19 @@ struct OptionsView: View {
                 Text("1 week").tag(7)
                 Text("30 days").tag(30)
             }
-            Toggle("Sort PDFs by topic", isOn: $settings.readsPDFs)
-            Text("Reads the first pages, also of scans. Nothing leaves this Mac.")
+            Toggle("Sort by topic", isOn: $settings.readsFiles)
+            Text("Reads documents, scans and pictures. Nothing leaves this Mac.")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             Text("Rules").font(.headline)
-            Text("If a name contains the text, the file goes to the folder. The first match wins.")
+            Text("If the name or content of a file contains the text, it goes to the folder. The first match wins.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 6) {
                     ForEach($settings.rules) { $rule in
                         HStack {
-                            TextField("Name contains", text: $rule.text, prompt: Text(verbatim: "Rechnung"))
+                            TextField("Text", text: $rule.text, prompt: Text(verbatim: "Rechnung"))
                             Image(systemName: "arrow.right").foregroundStyle(.secondary)
                             TextField("Folder", text: $rule.folder, prompt: Text(verbatim: "Finanzen/Rechnungen"))
                             Button("Remove", systemImage: "minus.circle") {

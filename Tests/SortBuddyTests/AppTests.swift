@@ -1,19 +1,25 @@
 import AppKit
-import FolderCore
+import SortCore
 import PDFKit
 import Testing
-@testable import FolderSweep
+@testable import SortBuddy
 
 @MainActor @Test func demoSortsAndUndoes() async throws {
-    let model = try SweepModel.demo()
+    let model = try SortModel.demo()
     defer { try? FileManager.default.removeItem(at: model.sources[0].url.deletingLastPathComponent()) }
     await model.refresh()
     let plan = try #require(model.plan(for: model.source))
-    #expect(plan.items.count == 14)
+    #expect(plan.items.count == 18)
     let folders = Dictionary(uniqueKeysWithValues: plan.items.map { ($0.item.name, $0.folder) })
-    #expect(folders["Rechnung 2026-11.pdf"] == "PDFs/Rechnungen")
-    #expect(folders["Boarding Pass.pdf"] == "PDFs/Reisen und Tickets")
-    #expect(folders["Manual M1.pdf"] == "PDFs/Anleitungen")
+    #expect(folders["Rechnung 2026-11.pdf"] == "Rechnungen")
+    #expect(folders["Boarding Pass.pdf"] == "Reisen und Tickets")
+    #expect(folders["Manual M1.pdf"] == "Anleitungen")
+    #expect(folders["Krankenkasse Bescheid.pdf"] == "Krankenkasse")
+    #expect(folders["Krankenkasse Karte.png"] == "Krankenkasse")
+    let recommendation = try #require(model.recommendations.first)
+    #expect(recommendation.name.contains("Nordwind") && recommendation.count == 3)
+    model.accept(recommendation)
+    #expect(model.plan(for: model.source)?.items.count { $0.folder == recommendation.name } == 3)
     model.setMoves(false, for: [plan.items[0]])
     model.setFolder("Code", for: plan.items[1])
     #expect(model.plan(for: model.source)?.items[1].folder == "Code")
@@ -23,13 +29,13 @@ import Testing
     #expect(model.plan(for: model.source)?.items.count == 1)
 
     await model.undo(try #require(model.batches.first))
-    #expect(model.plan(for: model.source)?.items.count == 14)
+    #expect(model.plan(for: model.source)?.items.count == 18)
     #expect(model.batches.isEmpty)
 }
 
 /// Linux does not know packages and hidden flags, so this part of the scanner is only covered here.
 @Test func macScan() throws {
-    let root = FileManager.default.temporaryDirectory.appending(path: "foldersweep-\(UUID().uuidString)")
+    let root = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     for name in ["Tool.app", "Pictures.photoslibrary", "Folder"] {
         try FileManager.default.createDirectory(at: root.appending(path: name), withIntermediateDirectories: true)
@@ -58,5 +64,5 @@ import Testing
     defer { try? FileManager.default.removeItem(at: url) }
     #expect(document.write(to: url))
     #expect((PDFDocument(url: url)?.string ?? "").filter(\.isLetter).isEmpty)
-    #expect(await PDFAnalyzer.topic(of: url) == .bank)
+    #expect(await TopicAnalyzer.analyze(url).topic == .bank)
 }

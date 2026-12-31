@@ -39,11 +39,11 @@ jobs:
       - name: Build app
         run: |
           scripts/build-app.sh
-          ditto -c -k --keepParent "build/Folder Sweep.app" build/FolderSweep.zip
+          ditto -c -k --keepParent "build/Sort Buddy.app" build/SortBuddy.zip
       - uses: actions/upload-artifact@v4
         # Fails when the account's storage is full. That says nothing about the app.
         continue-on-error: true
         with:
-          name: FolderSweep
-          path: build/FolderSweep.zip
+          name: SortBuddy
+          path: build/SortBuddy.zip
           retention-days: 3

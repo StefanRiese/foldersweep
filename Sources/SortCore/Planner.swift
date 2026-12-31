@@ -2,7 +2,7 @@ import Foundation
 
 public struct Rule: Identifiable, Hashable, Codable, Sendable {
     public var id = UUID()
-    /// Matches when the file name contains this, ignoring case and accents.
+    /// Matches when the file name contains this, or a word in the file starts with it, ignoring case and accents.
     public var text: String
     public var folder: String
 
@@ -19,10 +19,13 @@ public struct Rule: Identifiable, Hashable, Codable, Sendable {
         return parts.isEmpty ? nil : parts.joined(separator: "/")
     }
 
-    func matches(_ name: String) -> Bool {
+    func matches(_ name: String, _ document: Document? = nil) -> Bool {
         let text = text.trimmingCharacters(in: .whitespaces)
-        return !text.isEmpty
-            && name.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        if text.isEmpty { return false }
+        if name.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil { return true }
+        let words = Document.words(in: text)
+        // Shorter texts would be found in nearly every document.
+        return words.count >= 5 && document?.words.contains(words.dropLast()) == true
     }
 }
 
@@ -34,8 +37,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var arrangement = Arrangement.kind
     /// Newer files stay. 0 sorts everything.
     public var minAgeDays = 0
-    /// Sort PDFs by what they are about.
-    public var readsPDFs = true
+    /// Read documents and pictures, to sort them by what they are about.
+    public var readsFiles = true
+    /// Recommendations the user does not want to see again.
+    public var declined: [String] = []
     /// The first match wins, before the kind of the file.
     public var rules: [Rule] = []
 
@@ -68,7 +73,7 @@ public struct Plan: Sendable {
 
     public var moving: [PlannedItem] { items.filter(\.moves) }
 
-    public init(items: [Item], settings: Settings, choices: [URL: Choice] = [:], topics: [URL: Topic] = [:],
+    public init(items: [Item], settings: Settings, choices: [URL: Choice] = [:], documents: [URL: Document] = [:],
                 now: Date = .now, calendar: Calendar = .current) {
         let limit = calendar.date(byAdding: .day, value: -settings.minAgeDays, to: now) ?? now
         for item in items {
@@ -77,9 +82,10 @@ public struct Plan: Sendable {
                 continue
             }
             let choice = choices[item.id] ?? Choice()
+            let document = settings.readsFiles ? documents[item.id] : nil
             let base = choice.folder
-                ?? settings.rules.first { $0.path != nil && $0.matches(item.name) }?.path
-                ?? (settings.readsPDFs ? topics[item.id]?.path : nil)
+                ?? settings.rules.first { $0.path != nil && $0.matches(item.name, document) }?.path
+                ?? document?.topic?.rawValue
                 ?? Category(fileName: item.name).rawValue
             self.items.append(PlannedItem(
                 item: item,
@@ -91,7 +97,7 @@ public struct Plan: Sendable {
     /// Only the folders of kinds and topics are divided by date, a rule names its exact folder.
     private static func path(_ base: String, date: Date, _ arrangement: Settings.Arrangement,
                              _ calendar: Calendar) -> String {
-        guard Category(rawValue: base) != nil || Topic.allCases.contains(where: { $0.path == base }) else { return base }
+        guard Category(rawValue: base) != nil || Topic(rawValue: base) != nil else { return base }
         let parts = calendar.dateComponents([.year, .month], from: date)
         switch arrangement {
         case .kind: return base

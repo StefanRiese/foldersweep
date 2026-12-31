@@ -2,25 +2,25 @@
 import PackageDescription
 
 let package = Package(
-    name: "FolderSweep",
+    name: "SortBuddy",
     platforms: [.macOS(.v15)],
     targets: [
         // Scanning, planning, moving and undoing. Has no Mac dependencies, so it is testable on Linux too.
-        .target(name: "FolderCore"),
-        .testTarget(name: "FolderCoreTests", dependencies: ["FolderCore"]),
+        .target(name: "SortCore"),
+        .testTarget(name: "SortCoreTests", dependencies: ["SortCore"]),
     ]
 )
 
 #if os(macOS)
 package.targets += [
     .executableTarget(
-        name: "FolderSweep",
-        dependencies: ["FolderCore"],
+        name: "SortBuddy",
+        dependencies: ["SortCore"],
         swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(
-        name: "FolderSweepTests",
-        dependencies: ["FolderSweep", "FolderCore"],
+        name: "SortBuddyTests",
+        dependencies: ["SortBuddy", "SortCore"],
         swiftSettings: [.swiftLanguageMode(.v5)]
     ),
 ]

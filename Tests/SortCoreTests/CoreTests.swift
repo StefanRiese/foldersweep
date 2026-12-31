@@ -1,10 +1,10 @@
 import Foundation
 import Testing
-@testable import FolderCore
+@testable import SortCore
 
 /// A folder that is removed after the test.
 final class Sandbox {
-    let base = FileManager.default.temporaryDirectory.appending(path: "foldersweep-\(UUID().uuidString)")
+    let base = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
     var root: URL { base.appending(path: "Downloads") }
     var source: Source { Source(name: "Downloads", url: root, usesDateAdded: false) }
     var history: History { History(folder: base.appending(path: "support")) }
@@ -91,6 +91,10 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
         ("c.pdf", "Finanzamt Musterstadt\nBescheid über Einkommensteuer\nSteuernummer 1", .taxes),
         ("Kontoauszug_12.pdf", "", .bank),
         ("d.pdf", "Versicherungsschein\nHaftpflicht, Versicherungsnummer 3", .insurance),
+        ("k.jpg", "Ihre Krankenkasse\nVersichertennummer A1", .healthInsurance),
+        ("l.pdf", "Renteninformation 2026\nDeutsche Rentenversicherung", .pension),
+        ("m.pdf", "Nebenkostenabrechnung 2025 für Mieter", .housing),
+        ("Rechnungen 2025.xlsx", "", .invoices),
         ("e.pdf", "Entgeltabrechnung Dezember\nPersonalnummer 7, Sozialversicherung, Krankenkasse", .work),
         ("f.pdf", "Laborbefund\nPatient: M. Muster\nDiagnose", .health),
         ("g.pdf", "Bordkarte\nFlug LH 1, Sitzplatz 3A", .travel),
@@ -106,29 +110,70 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     #expect(Topic.normalize("Verträge,\n  NEU") == " vertrage neu ")
 }
 
-@Test func topicsDecideTheFolder() {
-    let items = ["a.pdf", "rechnung.pdf"].map { item($0) }
+@Test func topicsAreSharedByAllKindsOfFiles() {
+    let names = ["Krankenkasse 1.pdf", "krankenkasse_karte.jpg", "Krankenkasse Brief.docx", "Beach.jpg"]
+    let items = names.map { item($0) }
+    let documents = Dictionary(uniqueKeysWithValues: items.map {
+        ($0.id, Document(text: "", topic: Topic.suggest(name: $0.name, text: "")))
+    })
     var settings = Settings()
-    settings.rules = [Rule(text: "rechnung", folder: "Eigene")]
-    let topics: [URL: Topic] = [items[0].id: .manuals, items[1].id: .invoices]
-    #expect(Plan(items: items, settings: settings, topics: topics).items.map(\.folder) == ["PDFs/Anleitungen", "Eigene"])
-    settings.readsPDFs = false
-    #expect(Plan(items: items, settings: settings, topics: topics).items[0].folder == "PDFs")
-    settings.readsPDFs = true
-    settings.arrangement = .kindAndYear
-    #expect(Plan(items: [item("a.pdf", Date(timeIntervalSince1970: 1_709_300_000))], settings: settings,
-                 topics: topics).items[0].folder == "PDFs/Anleitungen/2024")
+    #expect(Plan(items: items, settings: settings, documents: documents).items.map(\.folder)
+            == ["Krankenkasse", "Krankenkasse", "Krankenkasse", "Bilder"])
+    settings.readsFiles = false
+    #expect(Plan(items: items, settings: settings, documents: documents).items[0].folder == "PDFs")
 }
 
-@Test func topicCacheKeepsOnlyCurrentFiles() throws {
+@Test func rulesLookIntoFiles() {
+    let items = ["a.pdf", "b.jpg", "c.pdf"].map { item($0) }
+    let documents = [items[0].id: Document(text: "Ihre Rechnung der\nDeutschen Telekom", topic: .invoices),
+                     items[1].id: Document(text: "www.telekom.de", topic: nil),
+                     items[2].id: Document(text: "Antitelekom", topic: nil)]
+    var settings = Settings()
+    settings.rules = [Rule(text: "an", folder: "Short"), Rule(text: "Telekom", folder: "Telekom")]
+    #expect(Plan(items: items, settings: settings, documents: documents).items.map(\.folder)
+            == ["Telekom", "Telekom", "PDFs"])
+}
+
+@Test func findsNamesInText() {
+    #expect(Recommender.names(in: "Ihre Stadtwerke Musterstadt GmbH, info@stadtwerke-muster.de, me@gmail.com")
+            == ["Stadtwerke Musterstadt", "Stadtwerke-muster"])
+    #expect(Recommender.names(in: "Turnverein Eiche e. V. und AG").contains("Turnverein Eiche"))
+    #expect(Recommender.names(in: "nothing to see, 12:30 AG").isEmpty)
+}
+
+@Test func recommendsSharedNames() {
+    let items = (1...12).map { item("scan\($0).pdf") } + ["Gridfinity a.stl", "gridfinity-b.stl", "box gridfinity.3mf"].map { item($0) }
+    var documents: [URL: Document] = [:]
+    for (index, one) in items.prefix(12).enumerated() {
+        var text = "Erika Muster, Meine Firma GmbH\n"
+        if index < 4 { text += "Deutsche Telekom AG www.telekom.de" }
+        if index == 5 || index == 6 { text += "Seltene Werke AG" }
+        documents[one.id] = Document(text: text, topic: nil)
+    }
+    func names(_ settings: Settings) -> [String] {
+        Recommender.recommend(for: items, documents: documents, settings: settings).map(\.name)
+    }
+    var settings = Settings()
+    let first = Recommender.recommend(for: items, documents: documents, settings: settings)
+    // Not the name in nearly every file, and nothing that only two share.
+    #expect(first.map(\.count) == [4, 3])
+    #expect(first[0].name.contains("Telekom") && first[1].name == "Gridfinity")
+    settings.rules = [first[0].rule]
+    #expect(names(settings) == ["Gridfinity"])
+    #expect(Plan(items: items, settings: settings, documents: documents).items.count { $0.folder == first[0].name } == 4)
+    settings.declined = ["Gridfinity"]
+    #expect(names(settings).isEmpty)
+}
+
+@Test func cacheKeepsOnlyCurrentFiles() throws {
     let box = try Sandbox()
-    var cache = TopicCache(folder: box.base)
+    var cache = DocumentCache(folder: box.base)
     let (a, b, c) = (item("a.pdf"), item("b.pdf"), item("c.pdf"))
-    cache.set(.bank, for: a); cache.set(nil, for: b); cache.set(.bank, for: c)
+    _ = cache.set("Konto", .bank, for: a); _ = cache.set("", nil, for: b); _ = cache.set("", .bank, for: c)
     try cache.save(keeping: [a, b])
-    let saved = TopicCache(folder: box.base)
-    #expect(saved.topic(of: a) == .bank)
-    #expect(saved.knows(b) && saved.topic(of: b) == nil)
+    let saved = DocumentCache(folder: box.base)
+    #expect(saved.document(for: a)?.topic == .bank && saved.document(for: a)?.words == " konto ")
+    #expect(saved.knows(b) && saved.document(for: b)?.topic == nil)
     #expect(!saved.knows(c))
     #expect(!saved.knows(Item(url: a.url, date: .now, size: 1)))
 }

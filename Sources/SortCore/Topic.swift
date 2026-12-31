@@ -1,12 +1,17 @@
 import Foundation
 
-/// What a PDF is about. The raw value is the name of its folder below "PDFs".
+/// What a document is about, whatever kind of file it is. The raw value is the name of its folder.
 public enum Topic: String, CaseIterable, Codable, Sendable {
     case invoices = "Rechnungen"
     case contracts = "Verträge"
     case taxes = "Steuern"
     case bank = "Bank"
+    case healthInsurance = "Krankenkasse"
     case insurance = "Versicherungen"
+    case pension = "Rente"
+    case housing = "Wohnen"
+    case car = "Auto"
+    case school = "Schule und Kita"
     case work = "Gehalt und Arbeit"
     case health = "Gesundheit"
     case authorities = "Behörden"
@@ -15,15 +20,13 @@ public enum Topic: String, CaseIterable, Codable, Sendable {
     case papers = "Wissenschaft"
     case music = "Noten"
 
-    public var path: String { "\(Category.pdfs.rawValue)/\(rawValue)" }
-
     /// Terms in German and English. They also match inside of words, because German joins them;
     /// a leading or trailing space stands for the start or end of a word.
     private var terms: (strong: [String], weak: [String]) {
         switch self {
         case .invoices:
             (["rechnungsnummer", "rechnungsdatum", "rechnungsbetrag", "invoice number", "invoice date", " invoice ",
-              "rechnung ", "rechnung nr", "quittung", " receipt "],
+              "rechnung ", "rechnung nr", " rechnungen ", " invoices ", "quittung", " receipt "],
              ["mwst", "umsatzsteuer", "ust-id", "zahlbar", "nettobetrag", "bruttobetrag", "zwischensumme",
               "amount due", "subtotal", " vat ", "lieferdatum", "kundennummer", "gesamtbetrag"])
         case .contracts:
@@ -40,6 +43,25 @@ public enum Topic: String, CaseIterable, Codable, Sendable {
               "account statement"],
              ["kontostand", "buchungstag", "valuta", "sparkasse", "volksbank", "opening balance", "closing balance",
               " depot", " isin "])
+        case .healthInsurance:
+            (["krankenkasse", "techniker krankenkasse", " aok ", " barmer ", " dak ", "versichertennummer",
+              "gesundheitskarte", "health insurance"],
+             ["krankenversicherung", "pflegeversicherung", "krankengeld", "kostenerstattung", "heil- und kostenplan",
+              "mitgliedsbescheinigung", "zusatzbeitrag"])
+        case .pension:
+            (["rentenversicherung", "renteninformation", "altersvorsorge", "riester", "betriebsrente"],
+             [" rente", "entgeltpunkte", "versicherungsverlauf", "pension"])
+        case .housing:
+            (["nebenkostenabrechnung", "betriebskostenabrechnung", "heizkostenabrechnung", "hausverwaltung",
+              "wohnungsubergabe", "eigentumerversammlung", "grundbuch"],
+             ["nebenkosten", "wohnflache", "hausgeld", "mieter", "heizkosten", "grundstuck"])
+        case .car:
+            (["fahrzeugschein", "fahrzeugbrief", "hauptuntersuchung", "kfz-", "zulassungsbescheinigung",
+              "fahrzeug-ident"],
+             ["fahrzeug", "kennzeichen", "kilometerstand", "werkstatt", " tuv", " dekra ", "reifen"])
+        case .school:
+            (["schulzeugnis", "elternbrief", "elternabend", "stundenplan", "kindertagesstatte", "kindergarten"],
+             ["schule", "schuljahr", "klassenlehrer", "eltern", " kita ", "unterricht", "schuler"])
         case .insurance:
             (["versicherungsschein", "versicherungsnummer", "insurance policy", "versicherungspolice",
               "versicherungsnehmer", "policyholder"],
@@ -52,11 +74,10 @@ public enum Topic: String, CaseIterable, Codable, Sendable {
         case .health:
             (["arztbrief", "laborbefund", "befundbericht", "uberweisungsschein", "impfausweis",
               "arbeitsunfahigkeit", "medical report"],
-             ["diagnose", " patient", "praxis", "krankenhaus", "klinik", "befund", " arzt", "therapie", "diagnosis",
-              "krankenkasse"])
+             ["diagnose", " patient", "praxis", "krankenhaus", "klinik", "befund", " arzt", "therapie", "diagnosis"])
         case .authorities:
             (["rechtsbehelfsbelehrung", "geburtsurkunde", "meldebescheinigung", "fuhrungszeugnis",
-              "zulassungsbescheinigung", "aktenzeichen"],
+              "aktenzeichen"],
              ["stadtverwaltung", "burgeramt", "landratsamt", "bescheid", "widerspruch", "amtsgericht", "behorde"])
         case .travel:
             (["boarding pass", "bordkarte", "buchungsbestatigung", "booking confirmation", "fahrkarte",
@@ -105,24 +126,28 @@ public enum Topic: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Remembers what was found out about PDFs, so that each is only read once.
-public struct TopicCache: Sendable {
+/// Remembers what was read, so that each file is only read once.
+public struct DocumentCache: Sendable {
+    private struct Entry: Codable {
+        var text: String
+        var topic: String?
+    }
+
     private struct File: Codable {
         var version: Int
-        var topics: [String: String]
+        var entries: [String: Entry]
     }
 
     /// Raise it when the topics or their terms change.
     private static let version = 1
     private let file: URL
-    /// An empty text stands for a PDF without a clear topic.
-    private var topics: [String: String] = [:]
+    private var entries: [String: Entry] = [:]
 
     public init(folder: URL) {
-        file = folder.appending(path: "topics.json")
+        file = folder.appending(path: "documents.json")
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(File.self, from: data),
            saved.version == Self.version {
-            topics = saved.topics
+            entries = saved.entries
         }
     }
 
@@ -130,15 +155,26 @@ public struct TopicCache: Sendable {
         "\(item.url.path)|\(item.size ?? 0)|\(Int(item.date.timeIntervalSince1970))"
     }
 
-    public func knows(_ item: Item) -> Bool { topics[key(item)] != nil }
-    public func topic(of item: Item) -> Topic? { topics[key(item)].flatMap(Topic.init) }
-    public mutating func set(_ topic: Topic?, for item: Item) { topics[key(item)] = topic?.rawValue ?? "" }
+    public func knows(_ item: Item) -> Bool { entries[key(item)] != nil }
+
+    public func document(for item: Item) -> Document? {
+        entries[key(item)].map { Document(text: $0.text, topic: $0.topic.flatMap(Topic.init)) }
+    }
+
+    /// Keeps the beginning of the text, which is what rules and recommendations look at.
+    public mutating func set(_ text: String, _ topic: Topic?, for item: Item) -> Document {
+        let start = String(text.prefix(4000))
+        entries[key(item)] = Entry(text: start, topic: topic?.rawValue)
+        return Document(text: start, topic: topic)
+    }
 
     /// Forgets all files but these.
     public mutating func save(keeping items: [Item]) throws {
         let keys = Set(items.map(key))
-        topics = topics.filter { keys.contains($0.key) }
+        entries = entries.filter { keys.contains($0.key) }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(File(version: Self.version, topics: topics)).write(to: file, options: .atomic)
+        try JSONEncoder().encode(File(version: Self.version, entries: entries)).write(to: file, options: .atomic)
+        // It holds parts of documents, so nobody else on this Mac may read it.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 }

@@ -1,29 +1,29 @@
 import AppKit
-import FolderCore
+import SortCore
 import SwiftUI
 
 @main
-struct FolderSweepApp: App {
-    @State private var model: SweepModel
+struct SortBuddyApp: App {
+    @State private var model: SortModel
 
     init() {
-        let model: SweepModel
-        if CommandLine.arguments.contains("--demo"), let demo = try? SweepModel.demo() {
+        let model: SortModel
+        if CommandLine.arguments.contains("--demo"), let demo = try? SortModel.demo() {
             model = demo
         } else {
-            model = SweepModel(
+            model = SortModel(
                 sources: [
                     Source(name: "Downloads", url: .downloadsDirectory, usesDateAdded: true),
                     Source(name: String(localized: "Documents"), url: .documentsDirectory, usesDateAdded: false),
                 ],
-                support: .applicationSupportDirectory.appending(path: "Folder Sweep"),
+                support: .applicationSupportDirectory.appending(path: "Sort Buddy"),
                 defaults: .standard)
         }
         _model = State(initialValue: model)
     }
 
     var body: some Scene {
-        Window("Folder Sweep", id: "main") {
+        Window("Sort Buddy", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 820, minHeight: 520)
                 .task { await model.refresh() }

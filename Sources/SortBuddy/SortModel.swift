@@ -1,9 +1,9 @@
 import AppKit
-import FolderCore
+import SortCore
 import Observation
 
 @MainActor @Observable
-final class SweepModel {
+final class SortModel {
     enum State {
         case loading
         case ready(Scan)
@@ -27,31 +27,42 @@ final class SweepModel {
     }
 
     let sources: [Source]
-    var sourceID: URL { didSet { search = ""; report = nil } }
+    var sourceID: URL { didSet {
+            search = ""
+            report = nil
+            recommendations = []
+            Task { await recommend() }
+        } }
     var search = ""
     var report: Report?
     private(set) var states: [URL: State] = [:]
     private(set) var choices: [URL: Choice] = [:]
     private(set) var batches: [Batch] = []
     private(set) var isMoving = false
-    /// Set while PDFs are read.
+    /// Set while files are read.
     private(set) var reading: Progress?
-    private var topics: [URL: Topic] = [:]
+    private(set) var recommendations: [Recommendation] = []
+    private var plans: [URL: Plan] = [:]
+    private var documents: [URL: Document] = [:]
     var settings: Settings { didSet {
         saveSettings()
-        if settings.readsPDFs != oldValue.readsPDFs { Task { await readPDFs() } }
+        replan()
+        Task {
+            if settings.readsFiles != oldValue.readsFiles { await readFiles() }
+            await recommend()
+        }
     } }
 
     private let history: History
     private let defaults: UserDefaults?
     private var isRefreshing = false
-    private var cache: TopicCache
+    private var cache: DocumentCache
     private var stopsReading = false
 
     init(sources: [Source], support: URL, defaults: UserDefaults? = nil) {
         self.sources = sources
         history = History(folder: support)
-        cache = TopicCache(folder: support)
+        cache = DocumentCache(folder: support)
         self.defaults = defaults
         sourceID = sources[0].id
         settings = defaults?.data(forKey: "settings")
@@ -61,9 +72,16 @@ final class SweepModel {
     var source: Source { sources.first { $0.id == sourceID }! }
     var state: State { states[sourceID] ?? .loading }
 
-    func plan(for source: Source) -> Plan? {
-        guard case .ready(let scan) = states[source.id] else { return nil }
-        return Plan(items: scan.items, settings: settings, choices: choices, topics: topics)
+    func plan(for source: Source) -> Plan? { plans[source.id] }
+
+    private func replan() {
+        for source in sources {
+            if case .ready(let scan) = states[source.id] {
+                plans[source.id] = Plan(items: scan.items, settings: settings, choices: choices, documents: documents)
+            } else {
+                plans[source.id] = nil
+            }
+        }
     }
 
     /// The files by destination, narrowed by the search.
@@ -80,7 +98,7 @@ final class SweepModel {
     var destinations: [String] {
         var result: [String] = []
         for folder in settings.rules.compactMap(\.path)
-            + Category.allCases.flatMap { $0 == .pdfs ? [$0.rawValue] + Topic.allCases.map(\.path) : [$0.rawValue] }
+            + Topic.allCases.map(\.rawValue) + Category.allCases.map(\.rawValue)
         where !result.contains(folder) {
             result.append(folder)
         }
@@ -89,12 +107,14 @@ final class SweepModel {
 
     func setMoves(_ moves: Bool, for items: [PlannedItem]) {
         for item in items { choices[item.id, default: Choice()].stays = !moves }
+        replan()
     }
 
     /// Nil goes back to the suggested folder.
     func setFolder(_ folder: String?, for item: PlannedItem) {
         choices[item.id, default: Choice()].folder = folder
         choices[item.id]?.stays = false
+        replan()
     }
 
     func hasOwnFolder(_ item: PlannedItem) -> Bool { choices[item.id]?.folder != nil }
@@ -106,7 +126,7 @@ final class SweepModel {
         isRefreshing = true
         await reload()
         isRefreshing = false
-        await readPDFs()
+        await readFiles()
     }
 
     private func reload() async {
@@ -115,35 +135,70 @@ final class SweepModel {
                 do { return .ready(try Scanner.scan(source)) } catch { return .failed(error.localizedDescription) }
             }.value
         }
+        replan()
         let history = history
         batches = await Task.detached { (try? history.load()) ?? [] }.value
     }
 
-    // MARK: PDFs
+    // MARK: Reading files
 
     func stopReading() { stopsReading = true }
 
-    /// Finds the topics of new PDFs. They are shown all at once, so that the list does not keep jumping.
-    private func readPDFs() async {
-        guard settings.readsPDFs, reading == nil, !isMoving else { return }
-        let pdfs = states.values.flatMap { state -> [Item] in
+    /// Reads new documents and pictures. Recommendations show up on the way, but the list only
+    /// changes at the end, so that it does not keep jumping.
+    private func readFiles() async {
+        guard settings.readsFiles, reading == nil, !isMoving else { return }
+        let items = states.values.flatMap { state -> [Item] in
             guard case .ready(let scan) = state else { return [] }
-            return scan.items.filter { Category(fileName: $0.name) == .pdfs }
+            return scan.items.filter { Category(fileName: $0.name).isDocument }
         }
-        let new = pdfs.filter { !cache.knows($0) && PDFAnalyzer.isOnThisMac($0.url) }
-        if !new.isEmpty {
-            stopsReading = false
-            reading = Progress(done: 0, total: new.count)
-            for (index, item) in new.enumerated() where !stopsReading && settings.readsPDFs {
-                cache.set(await PDFAnalyzer.topic(of: item.url), for: item)
-                reading?.done = index + 1
+        // The folder that is shown comes first.
+        let shown = sourceID.path + "/"
+        let new = items.filter { !cache.knows($0) && TopicAnalyzer.isOnThisMac($0.url) }
+            .sorted { $0.url.path.hasPrefix(shown) && !$1.url.path.hasPrefix(shown) }
+        let cache = cache
+        let known = items.filter { cache.knows($0) && documents[$0.id] == nil }
+        reading = Progress(done: 0, total: new.count)
+        documents.merge(await Task.detached {
+            known.reduce(into: [URL: Document]()) { $0[$1.id] = cache.document(for: $1) }
+        }.value) { $1 }
+        replan()
+        await recommend()
+        stopsReading = false
+        var lastLook = Date.now
+        for (index, item) in new.enumerated() where !stopsReading && settings.readsFiles {
+            let (text, topic) = await TopicAnalyzer.analyze(item.url)
+            documents[item.id] = self.cache.set(text, topic, for: item)
+            reading?.done = index + 1
+            if lastLook.timeIntervalSinceNow < -1 {
+                await recommend()
+                lastLook = .now
             }
-            // Without the file everything still works, the PDFs are only read again next time.
-            try? cache.save(keeping: pdfs)
-            reading = nil
         }
-        topics = pdfs.reduce(into: [:]) { $0[$1.id] = cache.topic(of: $1) }
+        // Without the file everything still works, the files are only read again next time.
+        if !new.isEmpty { try? self.cache.save(keeping: items) }
+        reading = nil
+        replan()
+        await recommend()
     }
+
+    // MARK: Recommendations
+
+    private func recommend() async {
+        guard case .ready(let scan) = state, settings.readsFiles else {
+            recommendations = []
+            return
+        }
+        let (id, documents, settings) = (sourceID, documents, settings)
+        let result = await Task.detached {
+            Recommender.recommend(for: scan.items, documents: documents, settings: settings)
+        }.value
+        // The user may have gone on in the meantime.
+        if id == sourceID, settings == self.settings { recommendations = result }
+    }
+
+    func accept(_ recommendation: Recommendation) { settings.rules.append(recommendation.rule) }
+    func decline(_ recommendation: Recommendation) { settings.declined.append(recommendation.name) }
 
     // MARK: Moving
 
@@ -172,7 +227,7 @@ final class SweepModel {
         }
         await reload()
         isMoving = false
-        await readPDFs()
+        await readFiles()
     }
 
     private func saveSettings() {
@@ -192,19 +247,23 @@ extension Failure.Reason {
     }
 }
 
-extension SweepModel {
+extension SortModel {
     /// Works on made-up files in a temporary folder.
-    static func demo() throws -> SweepModel {
-        let base = FileManager.default.temporaryDirectory.appending(path: "FolderSweepDemo-\(UUID().uuidString)")
+    static func demo() throws -> SortModel {
+        let base = FileManager.default.temporaryDirectory.appending(path: "SortBuddyDemo-\(UUID().uuidString)")
         let names = [
-            "Downloads": ["Rechnung 2026-11.pdf", "Boarding Pass.pdf", "Manual M1.pdf", "IMG_2041.heic",
+            "Downloads": ["Rechnung 2026-11.pdf", "Krankenkasse Bescheid.pdf", "Krankenkasse Karte.png",
+                          "Boarding Pass.pdf", "Manual M1.pdf", "IMG_2041.heic",
                           "Screenshot 1.png", "Screenshot 2.png", "bracket.stl", "gridfinity-bin.3mf",
-                          "Firefox.dmg", "photos-export.zip", "concert.mp4", "playlist.mp3", "notes", "budget.xlsx"],
-            "Documents": ["Letter.docx", "Taxes 2025.pdf", "Household.numbers", "Talk.pptx", "Ideas.md",
+                          "Firefox.dmg", "photos-export.zip", "concert.mp4", "playlist.mp3", "nordwind-app.pdf", "Meter.pdf", "notes", "budget.xlsx"],
+            "Documents": ["Letter.docx", "Contract.pdf", "Meter reading.txt", "Taxes 2025.pdf", "Household.numbers", "Talk.pptx", "Ideas.md",
                           "Trumpet Etudes.pdf", "novel.epub"],
         ]
         let texts = [
-            "Rechnung 2026-11.pdf": "Rechnung\nRechnungsnummer 4711\nZwischensumme 100,00 €\nMwSt 19 %",
+            "Rechnung 2026-11.pdf": "Rechnung\nRechnungsnummer 4711\nZwischensumme 100,00 €\nMwSt 19 %\nNordwind Energie GmbH",
+            "Contract.pdf": "Mietvertrag\nzwischen Vermieter und Mieter, Kündigungsfrist drei Monate",
+            "nordwind-app.pdf": "The app of Nordwind Energie GmbH\nwww.nordwind-energie.de",
+            "Meter.pdf": "Hello, please send your meter reading to Nordwind Energie GmbH",
             "Boarding Pass.pdf": "Boarding Pass\nFlight LH 123\nSeat 12A\nDeparture 09:40",
             "Manual M1.pdf": "User Manual\nSafety instructions\nTechnical specifications and troubleshooting",
             "Taxes 2025.pdf": "Finanzamt\nBescheid für 2025 über Einkommensteuer\nSteuernummer 12/345/67890",
@@ -228,7 +287,7 @@ extension SweepModel {
             }
             sources.append(Source(name: name, url: folder, usesDateAdded: false))
         }
-        return SweepModel(sources: sources, support: base.appending(path: "Support"))
+        return SortModel(sources: sources, support: base.appending(path: "Support"))
     }
 
     private static func writePDF(_ text: String, to url: URL) throws {

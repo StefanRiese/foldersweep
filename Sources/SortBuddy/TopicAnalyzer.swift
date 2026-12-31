@@ -1,15 +1,16 @@
 import AppKit
-import FolderCore
+import SortCore
+import ImageIO
 import PDFKit
 import Vision
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
 
-/// Finds out what a PDF is about. Everything happens on this Mac.
-enum PDFAnalyzer {
+/// Reads files and finds out what they are about. Everything happens on this Mac.
+enum TopicAnalyzer {
     // Vision must not block the threads that Swift shares between tasks.
-    private static let queue = DispatchQueue(label: "PDFAnalyzer", qos: .userInitiated)
+    private static let queue = DispatchQueue(label: "TopicAnalyzer", qos: .userInitiated)
 
     /// Reading a file that is only in iCloud would download it.
     static func isOnThisMac(_ url: URL) -> Bool {
@@ -17,20 +18,46 @@ enum PDFAnalyzer {
         return values?.ubiquitousItemDownloadingStatus != .notDownloaded
     }
 
-    static func topic(of url: URL) async -> Topic? {
+    static func analyze(_ url: URL) async -> (text: String, topic: Topic?) {
         let text = await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: autoreleasepool { text(of: url) }) }
         }
         let name = url.lastPathComponent
-        if let topic = Topic.suggest(name: name, text: text) { return topic }
+        if let topic = Topic.suggest(name: name, text: text) { return (text, topic) }
         #if canImport(FoundationModels)
-        if #available(macOS 26, *), text.count >= 40 { return await askModel(name: name, text: text) }
+        // Photos often show a few words that do not make them a document.
+        let enough = Category(fileName: name) == .images ? 200 : 40
+        if #available(macOS 26, *), text.count >= enough { return (text, await askModel(name: name, text: text)) }
         #endif
-        return nil
+        return (text, nil)
+    }
+
+    /// Empty for files that cannot be read. Their name still counts.
+    private static func text(of url: URL) -> String {
+        switch Category(fileName: url.lastPathComponent) {
+        case .pdfs: return pdfText(of: url)
+        case .images:
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                           kCGImageSourceCreateThumbnailWithTransform: true,
+                           kCGImageSourceThumbnailMaxPixelSize: 1800] as CFDictionary
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return "" }
+            return recognize(picture)
+        case .texts:
+            let types: [String: NSAttributedString.DocumentType] = [
+                "docx": .officeOpenXML, "doc": .docFormat, "odt": .openDocument, "rtf": .rtf, "txt": .plain, "md": .plain,
+            ]
+            guard let type = types[url.pathExtension.lowercased()],
+                  let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 20_000_000,
+                  let text = try? NSAttributedString(url: url, options: [.documentType: type], documentAttributes: nil)
+            else { return "" }
+            return String(text.string.prefix(12_000))
+        default: return ""
+        }
     }
 
     /// The text of the first pages. A scan has none, so there the first page is recognized.
-    static func text(of url: URL) -> String {
+    private static func pdfText(of url: URL) -> String {
         guard let document = PDFDocument(url: url), !document.isLocked else { return "" }
         let text = (0..<min(3, document.pageCount)).compactMap { document.page(at: $0)?.string }
             .joined(separator: "\n")
@@ -38,12 +65,15 @@ enum PDFAnalyzer {
         guard let page = document.page(at: 0) else { return text }
         let image = page.thumbnail(of: CGSize(width: 1800, height: 1800), for: .cropBox)
         guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return text }
+        return text + "\n" + recognize(picture)
+    }
+
+    private static func recognize(_ picture: CGImage) -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["de-DE", "en-US"]
         try? VNImageRequestHandler(cgImage: picture).perform([request])
-        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        return ([text] + lines).joined(separator: "\n")
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
     }
 
     #if canImport(FoundationModels)

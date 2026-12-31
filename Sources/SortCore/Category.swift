@@ -17,6 +17,11 @@ public enum Category: String, CaseIterable, Codable, Sendable {
     case code = "Code"
     case other = "Sonstiges"
 
+    /// Files that can be about a topic, such as an invoice.
+    public var isDocument: Bool {
+        [.pdfs, .texts, .spreadsheets, .presentations, .images].contains(self)
+    }
+
     private var extensions: String {
         switch self {
         case .pdfs: "pdf"
