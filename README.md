@@ -4,7 +4,8 @@
 
 # Sort Buddy
 
-A Mac app that sorts the loose files in Downloads and Documents into folders.
+A Mac app that tidies up Downloads and Documents. It reads your files, keeps related ones together
+and recommends folders.
 
 [![Build](https://github.com/StefanRiese/sortbuddy/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/StefanRiese/sortbuddy/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/StefanRiese/sortbuddy)](https://github.com/StefanRiese/sortbuddy/releases/latest)
@@ -15,6 +16,8 @@ A Mac app that sorts the loose files in Downloads and Documents into folders.
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 
 </div>
+
+<p align="center"><img src="Support/screenshot.png" width="900" alt="Sort Buddy with demo files, recommended folders at the top"></p>
 
 **Status: prototype.** Tested with made-up files, not yet used on a real Mac's folders.
 Try the demo first.
@@ -39,9 +42,10 @@ To try it with made-up files in a temporary folder: `open "build/Sort Buddy.app"
 
 ## Use it
 
-1. Choose Downloads or Documents. The list shows every loose file and the folder it will go to.
-2. Untick what should stay, or pick another folder. Space shows a preview of the selected file.
-3. Click *Sort*. The arrow in the toolbar undoes this or an earlier sort.
+1. Choose Downloads or Documents. Sort Buddy reads the files and shows where each one will go.
+2. Accept a recommended folder if it suits you.
+3. Untick what should stay, or pick another folder. Space shows a preview of the selected file.
+4. Click *Sort*. The arrow in the toolbar undoes this or an earlier sort.
 
 The app is in English and German and follows the language of the Mac.
 
