@@ -20,7 +20,7 @@ enum TopicAnalyzer {
 
     static func analyze(_ url: URL) async -> (text: String, topic: Topic?) {
         let text = await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: autoreleasepool { text(of: url) }) }
+            queue.async { continuation.resume(returning: autoreleasepool { Self.text(of: url) }) }
         }
         let name = url.lastPathComponent
         if let topic = Topic.suggest(name: name, text: text) { return (text, topic) }
