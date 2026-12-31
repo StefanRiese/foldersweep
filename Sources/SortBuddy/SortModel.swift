@@ -148,30 +148,19 @@ final class SortModel {
     /// changes at the end, so that it does not keep jumping.
     private func readFiles() async {
         guard settings.readsFiles, reading == nil, !isMoving else { return }
-        let items = states.values.flatMap { state -> [Item] in
-            guard case .ready(let scan) = state else { return [] }
-            return scan.items.filter { Category(fileName: $0.name).isDocument }
-        }
-        // The folder that is shown comes first.
-        let shown = sourceID.path + "/"
-        let new = items.filter { !cache.knows($0) && TopicAnalyzer.isOnThisMac($0.url) }
-            .sorted { $0.url.path.hasPrefix(shown) && !$1.url.path.hasPrefix(shown) }
-        let cache = cache
-        let known = items.filter { cache.knows($0) && documents[$0.id] == nil }
+        let (items, new, known) = filesToRead()
         reading = Progress(done: 0, total: new.count)
-        documents.merge(await Task.detached {
-            known.reduce(into: [URL: Document]()) { $0[$1.id] = cache.document(for: $1) }
-        }.value) { $1 }
+        let loaded = await load(known)
+        for (id, document) in loaded { documents[id] = document }
         replan()
         await recommend()
         stopsReading = false
         var lastLook = Date.now
         for (index, item) in new.enumerated() {
-            // Not as one condition with "&&": the compiler of Xcode 26.6 never finishes with that here.
             if stopsReading { break }
             if !settings.readsFiles { break }
             let (text, topic) = await TopicAnalyzer.analyze(item.url)
-            documents[item.id] = self.cache.set(text, topic, for: item)
+            documents[item.id] = cache.set(text, topic, for: item)
             reading?.done = index + 1
             if lastLook.timeIntervalSinceNow < -1 {
                 await recommend()
@@ -179,10 +168,35 @@ final class SortModel {
             }
         }
         // Without the file everything still works, the files are only read again next time.
-        if !new.isEmpty { try? self.cache.save(keeping: items) }
+        if !new.isEmpty { try? cache.save(keeping: items) }
         reading = nil
         replan()
         await recommend()
+    }
+
+    // These two are not part of readFiles because the compiler of Xcode 26.6 hangs
+    // on closures that capture local values in an async function with a loop.
+
+    /// All documents, those that were never read, and those that only have to be loaded from the cache.
+    private func filesToRead() -> (all: [Item], new: [Item], known: [Item]) {
+        let all = states.values.flatMap { state -> [Item] in
+            guard case .ready(let scan) = state else { return [] }
+            return scan.items.filter { Category(fileName: $0.name).isDocument }
+        }
+        // The folder that is shown comes first.
+        let shown = sourceID.path + "/"
+        let new = all.filter { !cache.knows($0) && TopicAnalyzer.isOnThisMac($0.url) }
+            .sorted { $0.url.path.hasPrefix(shown) && !$1.url.path.hasPrefix(shown) }
+        return (all, new, all.filter { cache.knows($0) && documents[$0.id] == nil })
+    }
+
+    private func load(_ items: [Item]) async -> [URL: Document] {
+        let cache = cache
+        return await Task.detached {
+            var result: [URL: Document] = [:]
+            for item in items { result[item.id] = cache.document(for: item) }
+            return result
+        }.value
     }
 
     // MARK: Recommendations
