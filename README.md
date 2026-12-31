@@ -17,7 +17,7 @@ and recommends folders.
 
 </div>
 
-<p align="center"><img src="Support/screenshot.png" width="900" alt="Sort Buddy with demo files, recommended folders at the top"></p>
+<p align="center"><img src="Support/screenshot.png" width="900" alt="Sort Buddy with demo files, a recommended folder and a duplicate at the top"></p>
 
 **Status: prototype.** Tested with made-up files, not yet used on a real Mac's folders.
 Try the demo first.
