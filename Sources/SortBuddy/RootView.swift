@@ -135,7 +135,7 @@ struct RootView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if !model.recommendations.isEmpty { recommendations }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer(scan, plan) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer(scan, plan, shown: groups.flatMap(\.items)) }
     }
 
     // MARK: List
@@ -245,7 +245,7 @@ struct RootView: View {
 
     // MARK: Footer
 
-    private func footer(_ scan: Scan, _ plan: Plan) -> some View {
+    private func footer(_ scan: Scan, _ plan: Plan, shown: [PlannedItem]) -> some View {
         let moving = plan.moving
         let size = Int64(moving.compactMap(\.item.size).reduce(0, +)).formatted(.byteCount(style: .file))
         let folders = String(localized: "\(Set(moving.map(\.folder)).count) folders")
@@ -266,6 +266,11 @@ struct RootView: View {
                     Button("Stop") { model.stopReading() }
                         .help("Sort the remaining files without looking into them")
                 }
+                let isAnyTicked = shown.contains(where: \.moves)
+                Button(isAnyTicked ? "Deselect All" : "Select All") { model.setMoves(!isAnyTicked, for: shown) }
+                    .controlSize(.large)
+                    .disabled(shown.isEmpty || model.isMoving)
+                    .help("Tick or untick all files in the list")
                 Button("Sort \(files(moving.count))") { Task { await model.sort() } }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)

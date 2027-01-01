@@ -48,7 +48,7 @@ To try it with made-up files in a temporary folder: `open "build/Sort Buddy.app"
 
 1. Choose Downloads, Documents, Desktop or a folder of your own (*Add Folder…*, or drag it into the sidebar). Sort Buddy reads the files and shows where each one will go.
 2. Accept a recommended folder if it suits you.
-3. Untick what should stay, or pick another folder. Space shows a preview of the selected file.
+3. Untick what should stay, or pick another folder. *Deselect All* unticks the whole list, to choose only a few files. Space shows a preview of the selected file.
 4. Click *Sort*. The arrow in the toolbar undoes this or an earlier sort.
 
 The app is in English and German and follows the language of the Mac.

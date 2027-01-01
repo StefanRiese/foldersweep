@@ -15,6 +15,9 @@
 "Try Again" = "Erneut versuchen";
 "Everything is sorted" = "Alles ist sortiert";
 "Move all" = "Alle verschieben";
+"Deselect All" = "Alle abwählen";
+"Select All" = "Alle auswählen";
+"Tick or untick all files in the list" = "Alle Dateien in der Liste an- oder abhaken";
 "Move all files of this group" = "Alle Dateien dieser Gruppe verschieben";
 "Move" = "Verschieben";
 "Quick Look" = "Übersicht";

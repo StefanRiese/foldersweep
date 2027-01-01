@@ -36,6 +36,19 @@ import Testing
     #expect(model.batches.isEmpty)
 }
 
+@MainActor @Test func deselectsAndSelectsAll() async throws {
+    let model = try SortModel.demo()
+    defer { try? FileManager.default.removeItem(at: model.sources[0].url.deletingLastPathComponent()) }
+    await model.refresh()
+    let items = try #require(model.plan(for: model.source)).items
+    model.setMoves(false, for: items)
+    #expect(model.plan(for: model.source)?.moving.isEmpty == true)
+    await model.refresh()
+    #expect(model.plan(for: model.source)?.moving.isEmpty == true)
+    model.setMoves(true, for: items)
+    #expect(model.plan(for: model.source)?.moving.count == items.count)
+}
+
 /// Linux does not know packages and hidden flags, so this part of the scanner is only covered here.
 @Test func macScan() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
