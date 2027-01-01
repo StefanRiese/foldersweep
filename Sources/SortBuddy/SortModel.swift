@@ -352,6 +352,22 @@ final class SortModel {
         }
     }
 
+    /// Moves one file or folder to the Trash. A duplicate only goes if its original is still there.
+    func trash(_ planned: PlannedItem) async {
+        if original(of: planned.item) != nil { return await trash([planned]) }
+        let url = planned.item.url
+        await move { _ in
+            var outcome = Outcome()
+            do {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                outcome.moved = 1
+            } catch {
+                outcome.failures = [Failure(name: url.lastPathComponent, reason: .system(error.localizedDescription))]
+            }
+            return outcome
+        } title: { String(localized: "Moved \(files($0)) to the Trash") }
+    }
+
     private func move(_ work: @escaping @Sendable (Mover) throws -> Outcome, title: (Int) -> String) async {
         guard !isMoving, reading == nil else { return }
         isMoving = true

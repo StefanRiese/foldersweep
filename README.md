@@ -49,7 +49,8 @@ To try it with made-up files in a temporary folder: `open "build/Sort Buddy.app"
 1. Choose Downloads, Documents, Desktop or a folder of your own (*Add Folder…*, or drag it into the sidebar). Sort Buddy reads the files and shows where each one will go.
 2. Accept a recommended folder if it suits you.
 3. Untick what should stay, or pick another folder. *Deselect All* unticks the whole list, to choose only a few files. Space shows a preview of the selected file.
-4. Click *Sort*. The arrow in the toolbar undoes this or an earlier sort.
+4. Click the trash button of a file you no longer need. It goes to the Trash, a folder only after you confirm.
+5. Click *Sort*. The arrow in the toolbar undoes this or an earlier sort.
 
 The app is in English and German and follows the language of the Mac.
 
@@ -132,8 +133,9 @@ Under *Options*:
 ## What protects your files
 
 - Nothing moves before you click *Sort*.
-- No file is ever overwritten, and nothing is deleted on its own. Only duplicates can be moved to the Trash, when you
-  click that. The app checks again before that the original is still there and the same. If a name is taken, the file gets a number.
+- No file is ever overwritten, and nothing is deleted for good. Files only go to the Trash when you click that, and you
+  get them back from there in Finder. Before a duplicate goes, the app checks again that the original is still there and
+  the same. If a name is taken, the file gets a number.
 - Every sort is written down before it starts, so it can be undone even after a crash.
   The last 50 are kept in `~/Library/Application Support/Sort Buddy`.
 - Folders are never taken apart or merged. Software projects, links, unfinished downloads and app libraries,

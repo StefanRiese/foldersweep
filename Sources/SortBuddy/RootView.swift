@@ -13,6 +13,8 @@ struct RootView: View {
     @State private var showsHistory = false
     /// Duplicates that wait for a confirmation.
     @State private var doomed: [PlannedItem] = []
+    /// A folder that waits for a confirmation.
+    @State private var doomedFolder: PlannedItem?
 
     private var isBusy: Bool { model.isMoving || model.reading != nil }
 
@@ -75,6 +77,12 @@ struct RootView: View {
             }
         } message: {
             Text("The originals stay. You can get the duplicates back from the Trash.")
+        }
+        .confirmationDialog("Move the folder \(doomedFolder?.item.name ?? "") to the Trash?", isPresented: Binding(
+            get: { doomedFolder != nil }, set: { if !$0 { doomedFolder = nil } }), presenting: doomedFolder) { folder in
+            Button("Move to Trash", role: .destructive) { Task { await model.trash(folder) } }
+        } message: { _ in
+            Text("Everything in it goes with it. You can get it back from the Trash.")
         }
     }
 
@@ -177,11 +185,6 @@ struct RootView: View {
                     .foregroundStyle(.orange)
                     .lineLimit(1)
                     .help(original.path)
-                Button("Move to Trash", systemImage: "trash") { Task { await model.trash([planned]) } }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .disabled(isBusy)
-                    .help("Move this duplicate to the Trash. The original stays.")
             } else if let folder = planned.item.folder {
                 note(folder.isExtracted ? "Extracted archive, moves as a whole" : "Folder, moves as a whole")
             } else if planned.item.wasExtracted {
@@ -196,6 +199,12 @@ struct RootView: View {
                 .frame(width: 110, alignment: .trailing)
             Menu(planned.folder) { destinations(for: planned) }
                 .frame(width: 180, alignment: .trailing)
+            Button("Move to Trash", systemImage: "trash") { trash(planned) }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .disabled(isBusy)
+                .help(model.original(of: planned.item) == nil
+                      ? "Move to Trash" : "Move this duplicate to the Trash. The original stays.")
         }
         .monospacedDigit()
         .opacity(planned.moves ? 1 : 0.5)
@@ -204,6 +213,17 @@ struct RootView: View {
             Button("Quick Look") { preview = planned.item.url }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([planned.item.url]) }
             Menu("Move to") { destinations(for: planned) }
+            Divider()
+            Button("Move to Trash", systemImage: "trash") { trash(planned) }.disabled(isBusy)
+        }
+    }
+
+    /// Folders can hold a lot, so those need a confirmation.
+    private func trash(_ planned: PlannedItem) {
+        if planned.item.folder != nil {
+            doomedFolder = planned
+        } else {
+            Task { await model.trash(planned) }
         }
     }
 

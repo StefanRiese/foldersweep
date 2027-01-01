@@ -8,6 +8,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - *Deselect All* and *Select All* for the files in the list.
+- A button on every file and folder in the list moves it to the Trash.
 
 ## [0.3.1] - 2026-12-31
 

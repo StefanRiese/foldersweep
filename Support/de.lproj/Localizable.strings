@@ -71,6 +71,8 @@
 "It was kept, because the original has changed or is gone." = "Sie wurde behalten, weil das Original geändert wurde oder fehlt.";
 "Moved %@ to the Trash" = "%@ in den Papierkorb gelegt";
 "Move %@ to the Trash?" = "%@ in den Papierkorb legen?";
+"Move the folder %@ to the Trash?" = "Den Ordner %@ in den Papierkorb legen?";
+"Everything in it goes with it. You can get it back from the Trash." = "Der gesamte Inhalt kommt mit. Er lässt sich aus dem Papierkorb zurückholen.";
 "Move to Trash" = "In den Papierkorb legen";
 "Move All to Trash…" = "Alle in den Papierkorb legen …";
 "The originals stay. You can get the duplicates back from the Trash." = "Die Originale bleiben. Die Duplikate lassen sich aus dem Papierkorb zurückholen.";

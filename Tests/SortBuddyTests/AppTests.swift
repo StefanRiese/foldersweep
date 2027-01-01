@@ -124,6 +124,21 @@ import Testing
     #expect(FileManager.default.fileExists(atPath: original.path))
 }
 
+@MainActor @Test func trashesOneFile() async throws {
+    let model = try SortModel.demo()
+    defer { try? FileManager.default.removeItem(at: model.sources[0].url.deletingLastPathComponent()) }
+    await model.refresh()
+    let items = try #require(model.plan(for: model.source)).items
+    for name in ["gridfinity-bin.3mf", "robot-arm"] {
+        let planned = try #require(items.first { $0.item.name == name })
+        #expect(model.original(of: planned.item) == nil)
+        await model.trash(planned)
+        #expect(model.report?.failures.isEmpty == true)
+        #expect(!FileManager.default.fileExists(atPath: planned.item.url.path))
+    }
+    #expect(model.plan(for: model.source)?.items.count == items.count - 2)
+}
+
 @MainActor @Test func ownFoldersAreRemembered() async throws {
     let base = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
     let suite = "sortbuddy-test-\(UUID().uuidString)"

@@ -24,6 +24,8 @@ public struct Failure: Identifiable, Hashable, Sendable {
 public struct Outcome: Sendable {
     public var moved = 0
     public var failures: [Failure] = []
+
+    public init() {}
 }
 
 /// Moves files and whole folders, and moves them back. Never overwrites and never deletes a file.
