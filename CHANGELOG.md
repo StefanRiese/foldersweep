@@ -5,6 +5,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
 ### Added
 
 - Headings and bold text count more when a topic is chosen, also in scans and photos of letters.
