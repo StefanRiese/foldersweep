@@ -101,16 +101,48 @@ public enum Topic: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// Programs that are only used for one thing.
+    private var programs: [String] {
+        switch self {
+        case .music: [" musescore", " lilypond", " sibelius ", " finale ", " dorico", " capella "]
+        default: []
+        }
+    }
+
+    /// Numbers with a fixed form.
+    private var pattern: String? {
+        switch self {
+        case .papers: #"\b10\.\d{4,9}/\S"# // DOI
+        case .bank: #"\b[A-Z]{2}[A-Z0-9]{9}\d\b"# // ISIN
+        default: nil
+        }
+    }
+
     /// Nil when nothing speaks clearly for one topic.
-    public static func suggest(name: String, text: String) -> Topic? {
+    public static func suggest(name: String, text: String, clues: Clues = Clues()) -> Topic? {
+        if clues.isElectronicInvoice { return .invoices }
         let stem = (name as NSString).deletingPathExtension
-        let title = normalize(stem + " " + text.prefix(400))
-        let all = normalize(stem + " " + text.prefix(12_000))
+        let start = text.prefix(12_000)
+        let heading = normalize(clues.heading)
+        let title = normalize([stem, clues.title, String(text.prefix(400))].joined(separator: " "))
+        let all = normalize([stem, clues.title, clues.heading, String(start)].joined(separator: " "))
+        let program = normalize(clues.program)
         var ranking = allCases.map { topic in
+            // "Gehaltsabrechnung" ends like "Rechnung", but is none.
+            func searched(_ text: String) -> String {
+                topic == .invoices ? text.replacingOccurrences(of: "abrechnung ", with: " ") : text
+            }
+            let (heading, title, all) = (searched(heading), searched(title), searched(all))
             let terms = topic.terms
             var score = 0
-            for term in terms.strong where all.contains(term) { score += title.contains(term) ? 5 : 3 }
-            for term in terms.weak where all.contains(term) { score += title.contains(term) ? 2 : 1 }
+            for term in terms.strong where all.contains(term) {
+                score += heading.contains(term) ? 7 : title.contains(term) ? 5 : 3
+            }
+            for term in terms.weak where all.contains(term) {
+                score += heading.contains(term) ? 3 : title.contains(term) ? 2 : 1
+            }
+            if topic.programs.contains(where: program.contains) { score += 5 }
+            if let pattern = topic.pattern, start.range(of: pattern, options: .regularExpression) != nil { score += 2 }
             return (topic: topic, score: score)
         }
         ranking.sort { $0.score > $1.score }
@@ -138,6 +170,7 @@ public struct DocumentCache: Sendable {
     private struct Entry: Codable {
         var text: String
         var topic: String?
+        var isScreenshot: Bool
     }
 
     private struct File: Codable {
@@ -145,8 +178,8 @@ public struct DocumentCache: Sendable {
         var entries: [String: Entry]
     }
 
-    /// Raise it when the topics or their terms change.
-    private static let version = 1
+    /// Raise it when the topics, their terms or the way files are read change.
+    private static let version = 2
     private let file: URL
     private var entries: [String: Entry] = [:]
 
@@ -165,14 +198,14 @@ public struct DocumentCache: Sendable {
     public func knows(_ item: Item) -> Bool { entries[key(item)] != nil }
 
     public func document(for item: Item) -> Document? {
-        entries[key(item)].map { Document(text: $0.text, topic: $0.topic.flatMap(Topic.init)) }
+        entries[key(item)].map { Document(text: $0.text, topic: $0.topic.flatMap(Topic.init), isScreenshot: $0.isScreenshot) }
     }
 
     /// Keeps the beginning of the text, which is what rules and recommendations look at.
-    public mutating func set(_ text: String, _ topic: Topic?, for item: Item) -> Document {
+    public mutating func set(_ text: String, _ topic: Topic?, isScreenshot: Bool = false, for item: Item) -> Document {
         let start = String(text.prefix(4000))
-        entries[key(item)] = Entry(text: start, topic: topic?.rawValue)
-        return Document(text: start, topic: topic)
+        entries[key(item)] = Entry(text: start, topic: topic?.rawValue, isScreenshot: isScreenshot)
+        return Document(text: start, topic: topic, isScreenshot: isScreenshot)
     }
 
     /// Forgets all files but these.

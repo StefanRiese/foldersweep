@@ -109,11 +109,12 @@ public struct Plan: Sendable {
             let choice = choices[item.id] ?? Choice()
             let document = settings.readsFiles ? documents[item.id] : nil
             let isDuplicate = settings.collectsDuplicates && duplicates[item.id] != nil
+            let kind = document?.isScreenshot == true ? Category.screenshots : item.category
             let suggestion = choice.folder
                 ?? (isDuplicate ? DuplicateFinder.folder : nil)
                 ?? settings.rules.first { $0.path != nil && $0.matches(item.name, document) }?.path
                 ?? document?.topic?.rawValue
-                ?? item.category?.rawValue
+                ?? kind?.rawValue
                 ?? (item.folder?.isExtracted == true ? Category.archives.rawValue : nil)
             guard let base = suggestion else {
                 keptFolders += 1

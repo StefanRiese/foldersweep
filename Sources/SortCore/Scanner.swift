@@ -38,11 +38,15 @@ public struct Item: Identifiable, Hashable, Sendable {
     public var wasExtracted = false
     /// Whether it moves if the user does not decide otherwise.
     public var isTicked = true
+    public var isScreenshot = false
     public var id: URL { url }
     public var name: String { url.lastPathComponent }
 
     /// Nil for a folder with mixed content.
-    public var category: Category? { folder == nil ? Category(fileName: name) : folder?.category }
+    public var category: Category? {
+        if let folder { return folder.category }
+        return isScreenshot ? .screenshots : Category(fileName: name)
+    }
     /// Whether its content can tell what it is about.
     public var isReadable: Bool { folder.map { !$0.documents.isEmpty } ?? Category(fileName: name).isDocument }
 
@@ -100,7 +104,9 @@ public enum Scanner {
                 scan.ignored += 1
             } else {
                 let date = (source.usesDateAdded ? traits.added : nil) ?? traits.modified
-                scan.items.append(Item(url: url, date: date, size: traits.size))
+                var item = Item(url: url, date: date, size: traits.size)
+                item.isScreenshot = Category.isScreenshot(url)
+                scan.items.append(item)
             }
         }
         for index in scan.items.indices where scan.items[index].folder == nil {

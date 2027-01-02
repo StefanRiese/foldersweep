@@ -5,6 +5,23 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Headings and bold text count more when a topic is chosen, also in scans and photos of letters.
+- PDFs: the title, subject and keywords in their details, the program that made them, and the attached data of
+  electronic invoices help to find the topic.
+- Reads csv and tsv files.
+- Screenshots go to a folder of their own instead of `Bilder`, also those from an iPhone that are named like photos.
+
+### Changed
+
+- PDFs with unreadable text are recognized like scans, and the second page is used if the first has little text.
+- All files are read once more after the update.
+
+### Fixed
+
+- A "Gehaltsabrechnung" and other settlements no longer count as an invoice.
+
 ## [0.4.0] - 2027-01-01
 
 ### Added

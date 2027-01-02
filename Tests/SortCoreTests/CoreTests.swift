@@ -276,6 +276,74 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     for (name, text, topic) in texts { #expect(Topic.suggest(name: name, text: text) == topic, "\(name)") }
 }
 
+@Test func separatesScreenshots() throws {
+    let box = try Sandbox()
+    for name in ["Bildschirmfoto 2026-12-01 um 10.00.00.png", "Screen Shot 1.png", "Screenshot_20261201.jpg",
+                 "IMG_1.png", "screenshot tool.pdf"] { try box.write(name) }
+    let items = try Scanner.scan(box.source).items
+    func folders(_ documents: [URL: Document] = [:]) -> [String: String] {
+        let plan = Plan(items: items, settings: Settings(), documents: documents)
+        return Dictionary(uniqueKeysWithValues: plan.items.map { ($0.item.name, $0.folder) })
+    }
+    #expect(folders() == ["Bildschirmfoto 2026-12-01 um 10.00.00.png": "Screenshots", "Screen Shot 1.png": "Screenshots",
+                          "Screenshot_20261201.jpg": "Screenshots", "IMG_1.png": "Bilder",
+                          "screenshot tool.pdf": "PDFs"])
+    // A screenshot from a phone is only known by its details. A topic still wins.
+    let phone = try #require(items.first { $0.name == "IMG_1.png" })
+    #expect(folders([phone.id: Document(text: "", topic: nil, isScreenshot: true)])["IMG_1.png"] == "Screenshots")
+    #expect(folders([phone.id: Document(text: "", topic: .bank, isScreenshot: true)])["IMG_1.png"] == "Bank")
+    var cache = DocumentCache(folder: box.base)
+    _ = cache.set("", nil, isScreenshot: true, for: phone)
+    #expect(cache.document(for: phone)?.isScreenshot == true)
+}
+
+@Test func settlementsAreNoInvoices() {
+    #expect(Topic.suggest(name: "Gehaltsabrechnung.pdf", text: "") == .work)
+    #expect(Topic.suggest(name: "Stromrechnung.pdf", text: "") == .invoices)
+}
+
+@Test func headingsDecide() {
+    let letter = "Ihre Krankenkasse, Versichertennummer A1\nRechnung\nRechnungsdatum 1.2."
+    #expect(Topic.suggest(name: "a.pdf", text: letter) == nil)
+    let clues = Clues(runs: [.init(text: "Rechnung", size: 18), .init(text: letter, size: 11)])
+    #expect(Topic.suggest(name: "a.pdf", text: letter, clues: clues) == .invoices)
+}
+
+@Test func findsHeadings() {
+    let body = String(repeating: "normal text ", count: 20)
+    let clues = Clues(runs: [.init(text: "Big", size: 20), .init(text: body, size: 11),
+                             .init(text: "Subject", size: 11, isBold: true), .init(text: "small", size: 7)])
+    #expect(clues.heading == "Big" && clues.title == "Subject")
+    let allBold = Clues(runs: [.init(text: body, size: 11, isBold: true)])
+    #expect(allBold.heading.isEmpty && allBold.title.isEmpty)
+    #expect(Clues(runs: []).heading.isEmpty)
+}
+
+@Test func detailsOfFilesCount() {
+    var clues = Clues()
+    clues.title = "Microsoft Word - Kontoauszug.docx"
+    #expect(Topic.suggest(name: "1.pdf", text: "", clues: clues) == .bank)
+    clues = Clues()
+    clues.program = "MuseScore Version: 4.2"
+    #expect(Topic.suggest(name: "1.pdf", text: "Blue Moon", clues: clues) == .music)
+    clues = Clues()
+    clues.attachments = ["ZUGFeRD-invoice.xml"]
+    #expect(Topic.suggest(name: "1.pdf", text: "Ihre Krankenkasse", clues: clues) == .invoices)
+}
+
+@Test func numbersWithAFixedFormCount() {
+    #expect(Topic.suggest(name: "1.pdf", text: "Introduction\nKeywords: x\n10.1000/xyz123") == .papers)
+    #expect(Topic.suggest(name: "1.pdf", text: "Ihr Depot\nDE0007164600") == .bank)
+    #expect(Topic.suggest(name: "1.pdf", text: "Ihr Depot\nDE02120300000000202051") == nil)
+}
+
+@Test func textWithoutMeaningIsNotUsable() {
+    let text = String(repeating: "readable ", count: 10)
+    #expect(Clues.isUsable(text))
+    #expect(!Clues.isUsable("short"))
+    #expect(!Clues.isUsable(text + String(repeating: "\u{F041}", count: 30)))
+}
+
 @Test func termsAreNormalized() {
     #expect(Topic.normalize("Verträge,\n  NEU") == " vertrage neu ")
 }

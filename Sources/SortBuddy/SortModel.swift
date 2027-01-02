@@ -272,8 +272,8 @@ final class SortModel {
         for (index, item) in new.enumerated() {
             if stopsReading { break }
             if !settings.readsFiles { break }
-            let (text, topic) = await TopicAnalyzer.analyze(item)
-            documents[item.id] = cache.set(text, topic, for: item)
+            let (text, topic, isScreenshot) = await TopicAnalyzer.analyze(item)
+            documents[item.id] = cache.set(text, topic, isScreenshot: isScreenshot, for: item)
             reading?.done = index + 1
             if lastLook.timeIntervalSinceNow < -1 {
                 await recommend()

@@ -3,12 +3,15 @@ import Foundation
 /// What was found out about the content of one file.
 public struct Document: Sendable {
     public var topic: Topic?
+    /// The details of the picture say so.
+    public var isScreenshot: Bool
     /// The text for the search, see `words(in:)`.
     var words: String
     /// Companies and web addresses in the text, as they are written there.
     var names: [String]
 
-    public init(text: String, topic: Topic?) {
+    public init(text: String, topic: Topic?, isScreenshot: Bool = false) {
+        self.isScreenshot = isScreenshot
         self.topic = topic
         words = Self.words(in: text)
         names = Recommender.names(in: text)

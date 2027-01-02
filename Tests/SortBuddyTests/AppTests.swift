@@ -18,6 +18,7 @@ import Testing
     #expect(folders["Krankenkasse Karte.png"] == "Krankenkasse")
     #expect(folders["bracket (1).stl"] == "Duplikate" && folders["bracket.stl"] == "3D-Modelle")
     #expect(folders["robot-arm"] == "3D-Modelle")
+    #expect(folders["Screenshot 1.png"] == "Screenshots" && folders["IMG_2041.heic"] == "Bilder")
     #expect(folders["Barmer 2025"] == "Krankenkasse")
     let recommendation = try #require(model.recommendations.first)
     #expect(recommendation.name.contains("Nordwind") && recommendation.count == 3)
@@ -81,6 +82,84 @@ import Testing
     #expect(document.write(to: url))
     let layer = PDFDocument(url: url)?.string ?? ""
     #expect(!layer.contains("Konto"))
+    #expect(await TopicAnalyzer.analyze(url).topic == .bank)
+}
+
+/// The heading stands out and the title is in the details of the file.
+@Test func readsLayoutAndDetailsOfPDFs() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+    defer { try? FileManager.default.removeItem(at: url) }
+    func write(_ text: NSAttributedString, title: String) throws {
+        var page = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let context = try #require(CGContext(url as CFURL, mediaBox: &page,
+                                             [kCGPDFContextTitle: title] as CFDictionary))
+        context.beginPDFPage(nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        text.draw(in: page.insetBy(dx: 60, dy: 60))
+        NSGraphicsContext.restoreGraphicsState()
+        context.endPDFPage()
+        context.closePDF()
+    }
+    func text(_ string: String, _ size: CGFloat) -> NSAttributedString {
+        NSAttributedString(string: string, attributes: [.font: NSFont.systemFont(ofSize: size)])
+    }
+    let letter = NSMutableAttributedString(attributedString: text("Rechnung\n", 24))
+    letter.append(text("Ihre Krankenkasse, Versichertennummer A1\nRechnungsdatum 1.2.\nVielen Dank und freundliche Grüße", 11))
+    try write(letter, title: "")
+    #expect(await TopicAnalyzer.analyze(url).topic == .invoices)
+
+    try write(text("Some words that say nothing at all about what this page could be for", 11), title: "Kontoauszug")
+    #expect(await TopicAnalyzer.analyze(url).topic == .bank)
+}
+
+/// An electronic invoice carries its data as an attached file.
+@Test func recognizesElectronicInvoices() async throws {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AF [4 0 R] >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+        "<< /Type /Filespec /F (factur-x.xml) /UF (factur-x.xml) /EF << /F 5 0 R >> >>",
+        "<< /Type /EmbeddedFile /Length 4 >>\nstream\n<a/>\nendstream",
+    ]
+    var file = "%PDF-1.7\n"
+    var table = "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
+    for (index, object) in objects.enumerated() {
+        table += String(format: "%010d 00000 n \n", file.utf8.count)
+        file += "\(index + 1) 0 obj\n\(object)\nendobj\n"
+    }
+    let start = file.utf8.count
+    file += table + "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(start)\n%%EOF\n"
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Data(file.utf8).write(to: url)
+    #expect(await TopicAnalyzer.analyze(url).topic == .invoices)
+}
+
+/// Screenshots of a phone have a name like a photo.
+@Test func recognizesScreenshots() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let context = try #require(CGContext(data: nil, width: 50, height: 50, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let picture = try #require(context.makeImage())
+    for comment in ["Screenshot", "Beach"] {
+        let file = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+        let exif = [kCGImagePropertyExifUserComment: comment] as CFDictionary
+        CGImageDestinationAddImage(file, picture, [kCGImagePropertyExifDictionary: exif] as CFDictionary)
+        #expect(CGImageDestinationFinalize(file))
+        #expect(await TopicAnalyzer.analyze(url).isScreenshot == (comment == "Screenshot"))
+    }
+    #expect(!Category.isScreenshot(url))
+    #expect(setxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", "1", 1, 0, 0) == 0)
+    #expect(Category.isScreenshot(url))
+}
+
+@Test func readsTablesAsText() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).csv")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Data("Kontoauszug;Buchungstag;Valuta\n".utf8).write(to: url)
     #expect(await TopicAnalyzer.analyze(url).topic == .bank)
 }
 

@@ -68,8 +68,11 @@ Auto, Schule und Kita, Gehalt und Arbeit, Gesundheit, Behörden, Reisen und Tick
 Wissenschaft and Noten.
 
 Sort Buddy reads PDFs, pictures and text documents, with text recognition where needed, and looks for typical
-German and English terms. Of spreadsheets and presentations only the name counts. If the terms give no clear
-answer, Apple's language model on the Mac is asked. That needs macOS 26 with Apple Intelligence switched on.
+German and English terms. Headings count more than the rest. Of a PDF it also uses the title, subject and keywords in
+its details, the program that made it, and the attached data of electronic invoices (ZUGFeRD, Factur-X, XRechnung).
+Of presentations and spreadsheets only the name counts, except for csv and tsv. If the terms give no clear answer,
+Apple's language model on the Mac is asked, but not for screenshots. That needs macOS 26 with Apple Intelligence
+switched on.
 Files that are only in iCloud are not downloaded for this.
 
 ### Subfolders
@@ -107,6 +110,7 @@ Files without a topic, such as most photos, are sorted by kind:
 | Präsentationen | pptx, odp, key … |
 | Bücher | epub, mobi, azw3 |
 | Bilder | jpg, png, heic, svg, raw … |
+| Screenshots | pictures of the screen, known by their name or by a mark from macOS and iOS |
 | Videos | mp4, mov, mkv … |
 | Audio | mp3, m4a, wav, flac … |
 | Archive | zip, 7z, rar, tar.gz … |
