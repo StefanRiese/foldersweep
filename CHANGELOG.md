@@ -8,7 +8,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - The list shows why a file goes to its folder, such as the heading or the rule that decided.
-- Offers a rule when you move several files with a shared name to another folder.
+- Offers a rule when you move several files with a shared name to another folder, also over time. If one of your rules
+  sent them to the wrong folder, it offers to change that rule.
 - Reads Excel and PowerPoint files (xlsx, pptx).
 
 ### Changed

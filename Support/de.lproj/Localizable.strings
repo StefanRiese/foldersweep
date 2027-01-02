@@ -120,3 +120,5 @@
 "Electronic invoice" = "Elektronische Rechnung";
 "Most documents in it" = "Die meisten Dokumente darin";
 "Decided by Apple's model" = "Von Apples Modell entschieden";
+"Change Rule" = "Regel ändern";
+"Your rule sends these files to another folder than you do. This changes the rule." = "Deine Regel legt diese Dateien in einen anderen Ordner als du. Das ändert die Regel.";

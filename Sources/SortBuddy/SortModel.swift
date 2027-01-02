@@ -49,8 +49,8 @@ final class SortModel {
     /// Files that exist twice, each with the one that stays.
     private var duplicates: [URL: URL] = [:]
     private var finder = DuplicateFinder()
-    /// Files that the user sent to another folder, also those that are sorted by now. Kept until the app quits.
-    private var corrections: [URL: (item: Item, folder: String)] = [:]
+    /// Files that the user sent to another folder, also those that are sorted by now.
+    private var corrections: CorrectionStore
     var settings: Settings { didSet {
         saveSettings()
         replan()
@@ -75,6 +75,7 @@ final class SortModel {
         self.sources = sources + own.map { Self.ownSource(URL(filePath: $0, directoryHint: .isDirectory)) }
         history = History(folder: support)
         cache = DocumentCache(folder: support)
+        corrections = CorrectionStore(folder: support)
         self.defaults = defaults
         sourceID = sources[0].id
         settings = defaults?.data(forKey: "settings")
@@ -147,7 +148,8 @@ final class SortModel {
     func setFolder(_ folder: String?, for item: PlannedItem) {
         choices[item.id, default: Choice()].folder = folder
         choices[item.id]?.stays = false
-        corrections[item.id] = folder.map { (item.item, $0) }
+        // Without the file everything still works, it is only forgotten when the app quits.
+        try? corrections.set(folder, for: item.item, document: documents[item.id])
         replan()
         Task { await recommend() }
     }
@@ -323,7 +325,7 @@ final class SortModel {
         }
         let (id, documents, settings) = (sourceID, documents, settings)
         let root = sourceID.path + "/"
-        let corrections = corrections.values.filter { $0.item.url.path.hasPrefix(root) }
+        let corrections = corrections.all.filter { $0.path.hasPrefix(root) }
         let result = await Task.detached {
             Recommender.recommend(for: scan.items, documents: documents, settings: settings, corrections: corrections)
         }.value
@@ -331,7 +333,14 @@ final class SortModel {
         if id == sourceID, settings == self.settings { recommendations = result }
     }
 
-    func accept(_ recommendation: Recommendation) { settings.rules.append(recommendation.rule) }
+    func accept(_ recommendation: Recommendation) {
+        if let index = settings.rules.firstIndex(where: { $0.id == recommendation.changes }) {
+            settings.rules[index].folder = recommendation.rule.folder
+        } else {
+            settings.rules.append(recommendation.rule)
+        }
+    }
+
     func decline(_ recommendation: Recommendation) { settings.declined.append(recommendation.id) }
 
     // MARK: Moving

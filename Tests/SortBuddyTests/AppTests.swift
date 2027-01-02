@@ -39,6 +39,30 @@ import Testing
     #expect(model.batches.isEmpty)
 }
 
+@MainActor @Test func learnsARuleAndChangesIt() async throws {
+    let model = try SortModel.demo()
+    defer { try? FileManager.default.removeItem(at: model.sources[0].url.deletingLastPathComponent()) }
+    await model.refresh()
+    func offer(_ folder: String) async throws -> Recommendation? {
+        let items = try #require(model.plan(for: model.source)).items
+        for name in ["nordwind-app.pdf", "Meter.pdf"] {
+            model.setFolder(folder, for: try #require(items.first { $0.item.name == name }))
+        }
+        for _ in 0..<50 {
+            if let one = model.recommendations.first(where: { $0.chosen == folder }) { return one }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
+    }
+    let new = try #require(try await offer("Wohnen"))
+    #expect(new.changes == nil)
+    model.accept(new)
+    #expect(model.settings.rules.map(\.folder) == ["Wohnen"])
+    let change = try #require(try await offer("Bank"))
+    model.accept(change)
+    #expect(model.settings.rules.map(\.folder) == ["Bank"])
+}
+
 @MainActor @Test func deselectsAndSelectsAll() async throws {
     let model = try SortModel.demo()
     defer { try? FileManager.default.removeItem(at: model.sources[0].url.deletingLastPathComponent()) }

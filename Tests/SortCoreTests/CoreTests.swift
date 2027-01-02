@@ -340,16 +340,19 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     })
     documents[items[3].id] = Document(text: "Other Works GmbH", topic: nil)
     var settings = Settings()
-    func learn(_ corrections: [(item: Item, folder: String)]) -> [Recommendation] {
+    func learn(_ corrections: [Correction]) -> [Recommendation] {
         Recommender.learn(from: corrections, items: items, documents: documents, settings: settings)
     }
-    let two = [(item: items[0], folder: "Wohnen"), (item: items[1], folder: "Wohnen")]
+    func moved(_ index: Int, _ folder: String) -> Correction {
+        Correction(items[index], document: documents[items[index].id], folder: folder)
+    }
+    let two = [moved(0, "Wohnen"), moved(1, "Wohnen")]
     #expect(learn([two[0]]).isEmpty)
     #expect(learn(two) == [Recommendation(name: "Nordwind Energie", count: 3, chosen: "Wohnen")])
     #expect(learn(two)[0].rule.folder == "Wohnen")
     // Nothing in common, or the same name in another folder.
-    #expect(learn([two[0], (item: items[3], folder: "Wohnen")]).isEmpty)
-    #expect(learn(two + [(item: items[2], folder: "Bank")]).isEmpty)
+    #expect(learn([two[0], moved(3, "Wohnen")]).isEmpty)
+    #expect(learn(two + [moved(2, "Bank")]).isEmpty)
     // It replaces the new folder that would be recommended for the same name.
     #expect(Recommender.recommend(for: items, documents: documents, settings: settings, corrections: []).map(\.chosen) == [nil])
     #expect(Recommender.recommend(for: items, documents: documents, settings: settings, corrections: two).map(\.chosen)
@@ -358,9 +361,43 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     #expect(learn(two).isEmpty)
     #expect(Recommender.recommend(for: items, documents: documents, settings: settings).count == 1)
     settings = Settings()
+    // A rule that sends them elsewhere has to change, and then there is nothing more to offer.
     settings.rules = [Rule(text: "Nordwind", folder: "N")]
+    let change = learn(two)
+    #expect(change == [Recommendation(name: "Nordwind", count: 3, chosen: "Wohnen", changes: settings.rules[0].id)])
+    #expect(learn([two[0]]).isEmpty && learn(two + [moved(2, "Bank")]).isEmpty)
+    settings.declined = change.map(\.id)
+    #expect(learn(two).isEmpty)
+    settings.declined = []
+    settings.rules[0].folder = "Wohnen"
     #expect(learn(two).isEmpty)
 }
+
+@Test func correctionsAreKept() throws {
+    let box = try Sandbox()
+    let items = ["a.pdf", "b.pdf"].map { item($0) }
+    let document = Document(text: "Nordwind Energie GmbH", topic: nil)
+    for one in items {
+        // Each time as if the app was started again.
+        var store = CorrectionStore(folder: box.base)
+        try store.set("Bank", for: one, document: document)
+        try store.set("Wohnen", for: one, document: document)
+    }
+    var store = CorrectionStore(folder: box.base)
+    #expect(store.all.map(\.folder) == ["Wohnen", "Wohnen"])
+    // The files are sorted and gone by now.
+    func learn(_ rules: [Rule] = []) -> [Recommendation] {
+        var settings = Settings()
+        settings.rules = rules
+        return Recommender.learn(from: store.all, items: [], documents: [:], settings: settings)
+    }
+    #expect(learn().map(\.id) == ["Nordwind Energie → Wohnen"])
+    let rule = Rule(text: "Nordwind", folder: "N")
+    #expect(learn([rule]).map(\.changes) == [rule.id])
+    try store.set(nil, for: items[0], document: nil)
+    #expect(CorrectionStore(folder: box.base).all.count == 1)
+}
+
 
 /// A zip archive whose files are not compressed.
 private func zip(_ files: [(name: String, text: String)]) -> Data {

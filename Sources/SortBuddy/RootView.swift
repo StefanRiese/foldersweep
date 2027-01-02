@@ -255,9 +255,16 @@ struct RootView: View {
                 HStack {
                     Text(verbatim: "\(recommendation.id) · \(files(recommendation.count))")
                     Spacer()
-                    Button(recommendation.chosen == nil ? "Create Folder" : "Add Rule") { model.accept(recommendation) }
-                        .help(recommendation.chosen == nil ? "Adds a rule. The folder is created when you sort."
-                              : "You moved several of these files there. The rule does it for all of them.")
+                    if recommendation.changes != nil {
+                        Button("Change Rule") { model.accept(recommendation) }
+                            .help("Your rule sends these files to another folder than you do. This changes the rule.")
+                    } else if recommendation.chosen != nil {
+                        Button("Add Rule") { model.accept(recommendation) }
+                            .help("You moved several of these files there. The rule does it for all of them.")
+                    } else {
+                        Button("Create Folder") { model.accept(recommendation) }
+                            .help("Adds a rule. The folder is created when you sort.")
+                    }
                     Button("Do not recommend again", systemImage: "xmark") { model.decline(recommendation) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)

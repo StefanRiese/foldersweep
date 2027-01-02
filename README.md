@@ -102,7 +102,8 @@ words in file names. It recommends a folder for them. *Create Folder* adds a rul
 recommendation for good.
 
 It also learns from you: when you move two or more files with a shared name to another folder, it offers a rule for
-all files with that name.
+all files with that name. If one of your rules sent them to the wrong folder, it offers to change that rule. It
+remembers the last 200 files you moved like this.
 
 ### Kinds
 
@@ -153,7 +154,8 @@ Under *Options*:
   such as a Photos library, stay where they are.
 - No folder that belongs to macOS, an app or a software project can be added, nor your whole home folder.
 - Nothing about your files leaves the Mac. The app only asks GitHub for new versions. To read each file only once, the app keeps the beginning of its text in
-  `~/Library/Application Support/Sort Buddy/documents.json`, which only your account can read.
+  `~/Library/Application Support/Sort Buddy/documents.json`, which only your account can read. Next to it,
+  `corrections.json` keeps the names and folders of files you moved to another folder.
 
 What comes next is in the [plan](PLAN.md).
 
