@@ -120,40 +120,83 @@ public enum Topic: String, CaseIterable, Codable, Sendable {
 
     /// Nil when nothing speaks clearly for one topic.
     public static func suggest(name: String, text: String, clues: Clues = Clues()) -> Topic? {
-        if clues.isElectronicInvoice { return .invoices }
+        find(name: name, text: text, clues: clues)?.topic
+    }
+
+    /// The topic and what speaks most for it. Nil when nothing speaks clearly for one.
+    public static func find(name: String, text: String,
+                            clues: Clues = Clues()) -> (topic: Topic, evidence: Evidence)? {
+        if clues.isElectronicInvoice { return (.invoices, Evidence(.electronicInvoice)) }
         let stem = (name as NSString).deletingPathExtension
-        let start = text.prefix(12_000)
+        let start = String(text.prefix(12_000))
         let heading = normalize(clues.heading)
         let title = normalize([stem, clues.title, String(text.prefix(400))].joined(separator: " "))
-        let all = normalize([stem, clues.title, clues.heading, String(start)].joined(separator: " "))
+        let all = normalize([stem, clues.title, clues.heading, start].joined(separator: " "))
         let program = normalize(clues.program)
-        var ranking = allCases.map { topic in
+        // In the order in which they are named as the reason.
+        let places: [(place: Evidence.Place, original: String, text: String)] = [
+            (.heading, clues.heading, heading), (.name, stem, normalize(stem)),
+            (.title, clues.title, normalize(clues.title)), (.text, start, all),
+        ]
+
+        var ranking: [(topic: Topic, score: Int, evidence: Evidence)] = []
+        for topic in allCases {
             // "Gehaltsabrechnung" ends like "Rechnung", but is none.
             func searched(_ text: String) -> String {
                 topic == .invoices ? text.replacingOccurrences(of: "abrechnung ", with: " ") : text
             }
             let (heading, title, all) = (searched(heading), searched(title), searched(all))
-            let terms = topic.terms
             var score = 0
-            for term in terms.strong where all.contains(term) {
-                score += heading.contains(term) ? 7 : title.contains(term) ? 5 : 3
+            var best = (points: 0, term: "")
+            func count(_ terms: [String], _ inHeading: Int, _ inTitle: Int, _ elsewhere: Int) {
+                for term in terms where all.contains(term) {
+                    let points = heading.contains(term) ? inHeading : title.contains(term) ? inTitle : elsewhere
+                    score += points
+                    if points > best.points { best = (points, term) }
+                }
             }
-            for term in terms.weak where all.contains(term) {
-                score += heading.contains(term) ? 3 : title.contains(term) ? 2 : 1
+            count(topic.terms.strong, 7, 5, 3)
+            count(topic.terms.weak, 3, 2, 1)
+            var evidence = Evidence(.text)
+            if let place = places.first(where: { searched($0.text).contains(best.term) }), best.points > 0 {
+                evidence = Evidence(place.place, word(with: best.term, in: place.original))
             }
-            if topic.programs.contains(where: program.contains) { score += 5 }
-            if let pattern = topic.pattern, start.range(of: pattern, options: .regularExpression) != nil { score += 2 }
-            return (topic: topic, score: score)
+            if let term = topic.programs.first(where: program.contains) {
+                score += 5
+                if best.points < 5 { evidence = Evidence(.program, word(with: term, in: clues.program)) }
+            }
+            if let pattern = topic.pattern, let found = start.range(of: pattern, options: .regularExpression) {
+                score += 2
+                if best.points < 2 { evidence = Evidence(.number, String(start[found])) }
+            }
+            ranking.append((topic, score, evidence))
         }
         ranking.sort { $0.score > $1.score }
-        return ranking[0].score >= 4 && ranking[0].score >= ranking[1].score + 2 ? ranking[0].topic : nil
+        guard ranking[0].score >= 4, ranking[0].score >= ranking[1].score + 2 else { return nil }
+        return (ranking[0].topic, ranking[0].evidence)
+    }
+
+    /// The whole words around a term, as they are written in the text.
+    private static func word(with term: String, in text: String) -> String {
+        let term = term.trimmingCharacters(in: .whitespaces)
+        guard let found = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) else { return term }
+        func isPart(_ sign: Character) -> Bool { sign.isLetter || sign.isNumber || sign == "-" }
+        let before = text[..<found.lowerBound].reversed().prefix(while: isPart).count
+        let after = text[found.upperBound...].prefix(while: isPart).count
+        let start = text.index(found.lowerBound, offsetBy: -before)
+        let end = text.index(found.upperBound, offsetBy: after)
+        return String(text[start..<end].prefix(40))
     }
 
     /// What a folder is about: its name decides, or else more than half of the documents in it.
     public static func common(folder: String, topics: [Topic?]) -> Topic? {
-        if let topic = suggest(name: folder + ".", text: "") { return topic }
+        find(folder: folder, topics: topics)?.topic
+    }
+
+    public static func find(folder: String, topics: [Topic?]) -> (topic: Topic, evidence: Evidence)? {
+        if let found = find(name: folder + ".", text: "") { return found }
         let counts = Dictionary(grouping: topics.compactMap { $0 }, by: { $0 }).mapValues(\.count)
-        return counts.first { $0.value * 2 > topics.count }?.key
+        return counts.first { $0.value * 2 > topics.count }.map { ($0.key, Evidence(.documents)) }
     }
 
     /// Lower case without accents, one space between words and around the text.
@@ -171,6 +214,7 @@ public struct DocumentCache: Sendable {
         var text: String
         var topic: String?
         var isScreenshot: Bool
+        var evidence: Evidence?
     }
 
     private struct File: Codable {
@@ -179,7 +223,7 @@ public struct DocumentCache: Sendable {
     }
 
     /// Raise it when the topics, their terms or the way files are read change.
-    private static let version = 2
+    private static let version = 3
     private let file: URL
     private var entries: [String: Entry] = [:]
 
@@ -198,14 +242,19 @@ public struct DocumentCache: Sendable {
     public func knows(_ item: Item) -> Bool { entries[key(item)] != nil }
 
     public func document(for item: Item) -> Document? {
-        entries[key(item)].map { Document(text: $0.text, topic: $0.topic.flatMap(Topic.init), isScreenshot: $0.isScreenshot) }
+        entries[key(item)].map {
+            Document(Reading(text: $0.text, topic: $0.topic.flatMap(Topic.init), evidence: $0.evidence,
+                             isScreenshot: $0.isScreenshot))
+        }
     }
 
     /// Keeps the beginning of the text, which is what rules and recommendations look at.
-    public mutating func set(_ text: String, _ topic: Topic?, isScreenshot: Bool = false, for item: Item) -> Document {
-        let start = String(text.prefix(4000))
-        entries[key(item)] = Entry(text: start, topic: topic?.rawValue, isScreenshot: isScreenshot)
-        return Document(text: start, topic: topic, isScreenshot: isScreenshot)
+    public mutating func set(_ reading: Reading, for item: Item) -> Document {
+        var reading = reading
+        reading.text = String(reading.text.prefix(4000))
+        entries[key(item)] = Entry(text: reading.text, topic: reading.topic?.rawValue,
+                                   isScreenshot: reading.isScreenshot, evidence: reading.evidence)
+        return Document(reading)
     }
 
     /// Forgets all files but these.

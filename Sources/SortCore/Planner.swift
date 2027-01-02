@@ -76,10 +76,20 @@ public struct Choice: Equatable, Sendable {
 }
 
 public struct PlannedItem: Identifiable, Hashable, Sendable {
+    /// Why it goes to its folder.
+    public enum Reason: Hashable, Sendable {
+        case chosen, duplicate, kind
+        case rule(String)
+        case topic(Evidence?)
+    }
+
     public var item: Item
     /// Below the sorted folder, such as "Bilder/2026".
     public var folder: String
     public var moves: Bool
+    public var reason: Reason
+    /// The day in the text of the document, if that decides about the folder.
+    public var documentDate: Date?
     public var id: URL { item.id }
 }
 
@@ -110,20 +120,34 @@ public struct Plan: Sendable {
             let document = settings.readsFiles ? documents[item.id] : nil
             let isDuplicate = settings.collectsDuplicates && duplicates[item.id] != nil
             let kind = document?.isScreenshot == true ? Category.screenshots : item.category
-            let suggestion = choice.folder
-                ?? (isDuplicate ? DuplicateFinder.folder : nil)
-                ?? settings.rules.first { $0.path != nil && $0.matches(item.name, document) }?.path
-                ?? document?.topic?.rawValue
-                ?? kind?.rawValue
-                ?? (item.folder?.isExtracted == true ? Category.archives.rawValue : nil)
-            guard let base = suggestion else {
+            let base: String
+            let reason: PlannedItem.Reason
+            if let folder = choice.folder {
+                (base, reason) = (folder, .chosen)
+            } else if isDuplicate {
+                (base, reason) = (DuplicateFinder.folder, .duplicate)
+            } else if let rule = settings.rules.first(where: { $0.path != nil && $0.matches(item.name, document) }) {
+                (base, reason) = (rule.path!, .rule(rule.text))
+            } else if let topic = document?.topic {
+                (base, reason) = (topic.rawValue, .topic(document?.evidence))
+            } else if let kind {
+                (base, reason) = (kind.rawValue, .kind)
+            } else if item.folder?.isExtracted == true {
+                (base, reason) = (Category.archives.rawValue, .kind)
+            } else {
                 keptFolders += 1
                 continue
             }
+            // Photos count from the day of the file, and so does a folder with several documents.
+            let isWritten = item.folder == nil && (document?.topic != nil || ![.images, .screenshots].contains(kind))
+            let written = isWritten && settings.arrangement != .kind && Self.isDivided(base) ? document?.date : nil
             self.items.append(PlannedItem(
                 item: item,
-                folder: Self.path(base, date: item.date, settings.arrangement, calendar),
-                moves: choice.stays.map { !$0 } ?? item.isTicked))
+                folder: Self.path(base, date: written ?? calendar.dateComponents([.year, .month], from: item.date),
+                                  settings.arrangement),
+                moves: choice.stays.map { !$0 } ?? item.isTicked,
+                reason: reason,
+                documentDate: written.flatMap(Calendar(identifier: .gregorian).date)))
         }
     }
 
@@ -150,14 +174,16 @@ public struct Plan: Sendable {
     }
 
     /// Only the folders of kinds and topics are divided by date, a rule names its exact folder.
-    private static func path(_ base: String, date: Date, _ arrangement: Settings.Arrangement,
-                             _ calendar: Calendar) -> String {
-        guard Category(rawValue: base) != nil || Topic(rawValue: base) != nil else { return base }
-        let parts = calendar.dateComponents([.year, .month], from: date)
+    private static func isDivided(_ base: String) -> Bool {
+        Category(rawValue: base) != nil || Topic(rawValue: base) != nil
+    }
+
+    private static func path(_ base: String, date: DateComponents, _ arrangement: Settings.Arrangement) -> String {
+        guard isDivided(base) else { return base }
         switch arrangement {
         case .kind: return base
-        case .kindAndYear: return base + String(format: "/%04d", parts.year!)
-        case .kindAndMonth: return base + String(format: "/%04d-%02d", parts.year!, parts.month!)
+        case .kindAndYear: return base + String(format: "/%04d", date.year!)
+        case .kindAndMonth: return base + String(format: "/%04d-%02d", date.year!, date.month!)
         }
     }
 }

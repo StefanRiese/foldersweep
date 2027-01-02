@@ -20,6 +20,8 @@ import Testing
     #expect(folders["robot-arm"] == "3D-Modelle")
     #expect(folders["Screenshot 1.png"] == "Screenshots" && folders["IMG_2041.heic"] == "Bilder")
     #expect(folders["Barmer 2025"] == "Krankenkasse")
+    let bill = try #require(plan.items.first { $0.item.name == "Rechnung 2026-11.pdf" })
+    #expect(bill.reason.text?.contains("Rechnung") == true)
     let recommendation = try #require(model.recommendations.first)
     #expect(recommendation.name.contains("Nordwind") && recommendation.count == 3)
     model.accept(recommendation)
@@ -154,6 +156,64 @@ import Testing
     #expect(!Category.isScreenshot(url))
     #expect(setxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", "1", 1, 0, 0) == 0)
     #expect(Category.isScreenshot(url))
+}
+
+/// Real Office files are compressed.
+@Test func readsCompressedOfficeFiles() async throws {
+    let base = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: base) }
+    try FileManager.default.createDirectory(at: base.appending(path: "xl"), withIntermediateDirectories: true)
+    let cells = String(repeating: "<si><t>Kontoauszug</t></si><si><t>Buchungstag</t></si>", count: 200)
+    try Data("<sst>\(cells)</sst>".utf8).write(to: base.appending(path: "xl/sharedStrings.xml"))
+    let zip = Process()
+    zip.executableURL = URL(filePath: "/usr/bin/zip")
+    zip.arguments = ["-qr", "a.xlsx", "xl"]
+    zip.currentDirectoryURL = base
+    try zip.run()
+    zip.waitUntilExit()
+    let url = base.appending(path: "a.xlsx")
+    #expect(try #require(url.resourceValues(forKeys: [.fileSizeKey]).fileSize) < cells.count / 4)
+    let reading = await TopicAnalyzer.analyze(url)
+    #expect(reading.topic == .bank && reading.evidence == Evidence(.text, "Kontoauszug"))
+}
+
+/// The same result as one after another. Prints the times, to see if it is worth it.
+@Test func readsSeveralFilesAtOnce() async throws {
+    let base = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: base) }
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    var items: [Item] = []
+    for index in 0..<12 {
+        let lines = (0..<25).map { "Zeile \($0) auf der Seite \(index) mit etwas Text" }.joined(separator: "\n")
+        let image = NSImage(size: NSSize(width: 595, height: 842), flipped: false) { page in
+            NSColor.white.setFill()
+            page.fill()
+            NSAttributedString(string: "Kontoauszug \(index)\n" + lines,
+                               attributes: [.font: NSFont.systemFont(ofSize: 16), .foregroundColor: NSColor.black])
+                .draw(in: page.insetBy(dx: 40, dy: 40))
+            return true
+        }
+        let bitmap = try #require(image.tiffRepresentation.flatMap(NSImage.init(data:)))
+        let document = PDFDocument()
+        document.insert(try #require(PDFPage(image: bitmap)), at: 0)
+        let url = base.appending(path: "\(index).pdf")
+        #expect(document.write(to: url))
+        items.append(Item(url: url, date: .now, size: 1))
+    }
+    _ = await TopicAnalyzer.analyze(items[0]) // Loads the text recognition.
+    var texts: [[URL: String]] = []
+    for atOnce in [1, 2, 3] {
+        let start = ContinuousClock.now
+        var found: [URL: String] = [:]
+        for await (item, reading) in TopicAnalyzer.readings(of: items, atOnce: atOnce) {
+            #expect(reading.topic == .bank)
+            found[item.url] = reading.text
+        }
+        print("TIMING \(atOnce) at once: \(ContinuousClock.now - start)")
+        #expect(found.count == items.count)
+        texts.append(found)
+    }
+    #expect(texts[0] == texts[1] && texts[0] == texts[2])
 }
 
 @Test func readsTablesAsText() async throws {

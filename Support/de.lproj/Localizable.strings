@@ -106,3 +106,17 @@
 "This is not a folder." = "Das ist kein Ordner.";
 "This folder belongs to macOS, an app or a software project. Nothing is moved there." = "Dieser Ordner gehört zu macOS, einer App oder einem Softwareprojekt. Dort wird nichts verschoben.";
 "This folder is already in the sidebar." = "Dieser Ordner ist schon in der Seitenleiste.";
+"Why it goes to this folder" = "Warum sie in diesen Ordner kommt";
+"Date of the file" = "Datum der Datei";
+"Date in the document" = "Datum im Dokument";
+"You moved several of these files there. The rule does it for all of them." = "Du hast mehrere dieser Dateien dorthin verschoben. Die Regel macht das für alle.";
+"Rule: %@" = "Regel: %@";
+"Name: %@" = "Name: %@";
+"Heading: %@" = "Überschrift: %@";
+"Title: %@" = "Titel: %@";
+"Text: %@" = "Text: %@";
+"Made with %@" = "Erstellt mit %@";
+"Number: %@" = "Nummer: %@";
+"Electronic invoice" = "Elektronische Rechnung";
+"Most documents in it" = "Die meisten Dokumente darin";
+"Decided by Apple's model" = "Von Apples Modell entschieden";

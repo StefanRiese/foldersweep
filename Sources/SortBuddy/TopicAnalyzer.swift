@@ -10,7 +10,9 @@ import FoundationModels
 /// Reads files and finds out what they are about. Everything happens on this Mac.
 enum TopicAnalyzer {
     // Vision must not block the threads that Swift shares between tasks.
-    private static let queue = DispatchQueue(label: "TopicAnalyzer", qos: .userInitiated)
+    private static let queue = DispatchQueue(label: "TopicAnalyzer", qos: .userInitiated, attributes: .concurrent)
+    /// Text recognition already uses several cores for one file, so more would not help.
+    static let atOnce = min(3, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
 
     /// Reading a file that is only in iCloud would download it.
     static func isOnThisMac(_ url: URL) -> Bool {
@@ -18,37 +20,77 @@ enum TopicAnalyzer {
         return values?.ubiquitousItemDownloadingStatus != .notDownloaded
     }
 
+    /// Reads several files at the same time and delivers each as soon as it is done, in no fixed order.
+    /// It stops when nobody listens any more.
+    static func readings(of items: [Item], atOnce: Int = atOnce) -> AsyncStream<(item: Item, reading: Reading)> {
+        AsyncStream { stream in
+            let task = Task.detached(priority: .userInitiated) {
+                await withTaskGroup(of: Void.self) { group in
+                    for (index, item) in items.enumerated() {
+                        if index >= atOnce { await group.next() }
+                        if Task.isCancelled { break }
+                        group.addTask { stream.yield((item, await analyze(item))) }
+                    }
+                }
+                stream.finish()
+            }
+            stream.onTermination = { _ in task.cancel() }
+        }
+    }
+
     /// Reads a file, or some documents of a folder.
-    static func analyze(_ item: Item) async -> (text: String, topic: Topic?, isScreenshot: Bool) {
+    static func analyze(_ item: Item) async -> Reading {
         guard let folder = item.folder else { return await analyze(item.url) }
         var texts: [String] = []
         var topics: [Topic?] = []
         for url in folder.documents where isOnThisMac(url) {
-            let (text, topic, _) = await analyze(url)
-            texts.append(String(text.prefix(700)))
-            topics.append(topic)
+            let reading = await analyze(url)
+            texts.append(String(reading.text.prefix(700)))
+            topics.append(reading.topic)
         }
-        return (texts.joined(separator: "\n"), Topic.common(folder: item.name, topics: topics), false)
+        let found = Topic.find(folder: item.name, topics: topics)
+        return Reading(text: texts.joined(separator: "\n"), topic: found?.topic, evidence: found?.evidence)
     }
 
-    static func analyze(_ url: URL) async -> (text: String, topic: Topic?, isScreenshot: Bool) {
+    static func analyze(_ url: URL) async -> Reading {
         let (text, clues) = await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: autoreleasepool { Self.content(of: url) }) }
         }
         let name = url.lastPathComponent
-        if let topic = Topic.suggest(name: name, text: text, clues: clues) {
-            return (text, topic, clues.isScreenshot)
+        var reading = Reading(text: text, isScreenshot: clues.isScreenshot)
+        if let found = Topic.find(name: name, text: text, clues: clues) {
+            reading.topic = found.topic
+            reading.evidence = found.evidence
+            return reading
         }
         #if canImport(FoundationModels)
         // Photos often show a few words that do not make them a document.
         let enough = Category(fileName: name) == .images ? 200 : 40
         // Screenshots show all sorts of things, there only clear terms count.
         if #available(macOS 26, *), text.count >= enough, !clues.isScreenshot, !Category.isScreenshot(url) {
-            return (text, await askModel(name: name, text: text, clues: clues), false)
+            reading.topic = await model.run { await askModel(name: name, text: text, clues: clues) }
+            if reading.topic != nil { reading.evidence = Evidence(.model) }
         }
         #endif
-        return (text, nil, clues.isScreenshot)
+        return reading
     }
+
+    /// Lets only one question at a time through to the model, which refuses more.
+    private actor Turns {
+        private var last: Task<Topic?, Never>?
+
+        func run(_ work: @escaping @Sendable () async -> Topic?) async -> Topic? {
+            let previous = last
+            let task = Task {
+                _ = await previous?.value
+                return await work()
+            }
+            last = task
+            return await task.value
+        }
+    }
+
+    private static let model = Turns()
 
     /// Empty for files that cannot be read. Their name still counts.
     private static func content(of url: URL) -> (text: String, clues: Clues) {
@@ -68,7 +110,10 @@ enum TopicAnalyzer {
             let exif = details?[kCGImagePropertyExifDictionary] as? [CFString: Any]
             clues.isScreenshot = exif?[kCGImagePropertyExifUserComment] as? String == "Screenshot"
             return (text, clues)
-        case .texts, .spreadsheets:
+        case .texts, .spreadsheets, .presentations:
+            if OfficeFile.extensions.contains(url.pathExtension.lowercased()) {
+                return OfficeFile.read(url) ?? ("", Clues())
+            }
             let types: [String: NSAttributedString.DocumentType] = [
                 "docx": .officeOpenXML, "doc": .docFormat, "odt": .openDocument, "rtf": .rtf, "txt": .plain, "md": .plain,
                 "csv": .plain, "tsv": .plain,

@@ -18,7 +18,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           mkdir -p .build/texts
@@ -34,7 +34,7 @@ jobs:
         run: |
           scripts/build-app.sh
           ditto -c -k --keepParent "build/Sort Buddy.app" build/SortBuddy.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         # Fails when the account's storage is full. That says nothing about the app.
         continue-on-error: true
         with:

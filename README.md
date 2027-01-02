@@ -70,10 +70,13 @@ Wissenschaft and Noten.
 Sort Buddy reads PDFs, pictures and text documents, with text recognition where needed, and looks for typical
 German and English terms. Headings count more than the rest. Of a PDF it also uses the title, subject and keywords in
 its details, the program that made it, and the attached data of electronic invoices (ZUGFeRD, Factur-X, XRechnung).
-Of presentations and spreadsheets only the name counts, except for csv and tsv. If the terms give no clear answer,
+Of presentations and spreadsheets it reads xlsx, pptx, csv and tsv. Of others, such as Numbers and Keynote, only the
+name counts. If the terms give no clear answer,
 Apple's language model on the Mac is asked, but not for screenshots. That needs macOS 26 with Apple Intelligence
 switched on.
 Files that are only in iCloud are not downloaded for this.
+
+The list shows next to each file what decided, such as *Heading: Rechnung* or *Rule: Telekom*.
 
 ### Subfolders
 
@@ -97,6 +100,9 @@ one or all of them to the Trash right there, or sort them into `Duplikate` and d
 While it reads, the app looks for names that at least three files share: companies, web and mail addresses,
 words in file names. It recommends a folder for them. *Create Folder* adds a rule, the cross hides the
 recommendation for good.
+
+It also learns from you: when you move two or more files with a shared name to another folder, it offers a rule for
+all files with that name.
 
 ### Kinds
 
@@ -125,7 +131,8 @@ Files without a topic, such as most photos, are sorted by kind:
 Under *Options*:
 
 - **Folders:** by kind, or divided further by year (`Bilder/2026`) or month (`Bilder/2026-12`).
-  Downloads count from the day they arrived, documents from their last change.
+  Documents count from the date in their text, such as the "Rechnungsdatum". Without one, and for other files,
+  downloads count from the day they arrived, the rest from their last change.
 - **Collect duplicates in one folder:** can be switched off.
 - **Sort by topic:** can be switched off.
 - **Rules:** files with "Telekom" in the name or content go to `Verträge/Telekom`, for example.

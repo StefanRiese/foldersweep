@@ -5,6 +5,18 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The list shows why a file goes to its folder, such as the heading or the rule that decided.
+- Offers a rule when you move several files with a shared name to another folder.
+- Reads Excel and PowerPoint files (xlsx, pptx).
+
+### Changed
+
+- Folders by year and month use the date in a document, such as the "Rechnungsdatum", if there is one.
+- Reads several files at the same time.
+- All files are read once more after the update.
+
 ## [0.5.0] - 2027-01-02
 
 ### Added

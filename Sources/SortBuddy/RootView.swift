@@ -190,12 +190,17 @@ struct RootView: View {
             } else if planned.item.wasExtracted {
                 note("Already extracted")
             }
+            if let reason = planned.reason.text {
+                Text(verbatim: reason).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help("Why it goes to this folder")
+            }
             Spacer(minLength: 16)
             Text(planned.item.size.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "–")
                 .foregroundStyle(.secondary)
                 .frame(width: 80, alignment: .trailing)
-            Text(planned.item.date, format: .dateTime.day().month().year())
+            Text(planned.documentDate ?? planned.item.date, format: .dateTime.day().month().year())
                 .foregroundStyle(.secondary)
+                .help(planned.documentDate == nil ? "Date of the file" : "Date in the document")
                 .frame(width: 110, alignment: .trailing)
             Menu(planned.folder) { destinations(for: planned) }
                 .frame(width: 180, alignment: .trailing)
@@ -248,10 +253,11 @@ struct RootView: View {
             Label("Recommended folders", systemImage: "sparkles").font(.headline)
             ForEach(model.recommendations) { recommendation in
                 HStack {
-                    Text(verbatim: "\(recommendation.name) · \(files(recommendation.count))")
+                    Text(verbatim: "\(recommendation.id) · \(files(recommendation.count))")
                     Spacer()
-                    Button("Create Folder") { model.accept(recommendation) }
-                        .help("Adds a rule. The folder is created when you sort.")
+                    Button(recommendation.chosen == nil ? "Create Folder" : "Add Rule") { model.accept(recommendation) }
+                        .help(recommendation.chosen == nil ? "Adds a rule. The folder is created when you sort."
+                              : "You moved several of these files there. The rule does it for all of them.")
                     Button("Do not recommend again", systemImage: "xmark") { model.decline(recommendation) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
@@ -387,6 +393,28 @@ struct RootView: View {
         }
         .frame(width: 300)
         .frame(maxHeight: 360)
+    }
+}
+
+extension PlannedItem.Reason {
+    /// Nil if there is nothing to explain, or the list shows it anyway.
+    var text: String? {
+        switch self {
+        case .chosen, .duplicate, .kind, .topic(nil): nil
+        case .rule(let text): String(localized: "Rule: \(text)")
+        case .topic(let evidence?):
+            switch evidence.place {
+            case .name: String(localized: "Name: \(evidence.word)")
+            case .heading: String(localized: "Heading: \(evidence.word)")
+            case .title: String(localized: "Title: \(evidence.word)")
+            case .text: String(localized: "Text: \(evidence.word)")
+            case .program: String(localized: "Made with \(evidence.word)")
+            case .number: String(localized: "Number: \(evidence.word)")
+            case .electronicInvoice: String(localized: "Electronic invoice")
+            case .documents: String(localized: "Most documents in it")
+            case .model: String(localized: "Decided by Apple's model")
+            }
+        }
     }
 }
 

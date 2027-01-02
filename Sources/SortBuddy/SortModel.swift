@@ -49,6 +49,8 @@ final class SortModel {
     /// Files that exist twice, each with the one that stays.
     private var duplicates: [URL: URL] = [:]
     private var finder = DuplicateFinder()
+    /// Files that the user sent to another folder, also those that are sorted by now. Kept until the app quits.
+    private var corrections: [URL: (item: Item, folder: String)] = [:]
     var settings: Settings { didSet {
         saveSettings()
         replan()
@@ -145,7 +147,9 @@ final class SortModel {
     func setFolder(_ folder: String?, for item: PlannedItem) {
         choices[item.id, default: Choice()].folder = folder
         choices[item.id]?.stays = false
+        corrections[item.id] = folder.map { (item.item, $0) }
         replan()
+        Task { await recommend() }
     }
 
     func hasOwnFolder(_ item: PlannedItem) -> Bool { choices[item.id]?.folder != nil }
@@ -269,12 +273,10 @@ final class SortModel {
         await recommend()
         stopsReading = false
         var lastLook = Date.now
-        for (index, item) in new.enumerated() {
-            if stopsReading { break }
-            if !settings.readsFiles { break }
-            let (text, topic, isScreenshot) = await TopicAnalyzer.analyze(item)
-            documents[item.id] = cache.set(text, topic, isScreenshot: isScreenshot, for: item)
-            reading?.done = index + 1
+        for await (item, result) in TopicAnalyzer.readings(of: new) {
+            documents[item.id] = cache.set(result, for: item)
+            reading?.done += 1
+            if stopsReading || !settings.readsFiles { break }
             if lastLook.timeIntervalSinceNow < -1 {
                 await recommend()
                 lastLook = .now
@@ -320,15 +322,17 @@ final class SortModel {
             return
         }
         let (id, documents, settings) = (sourceID, documents, settings)
+        let root = sourceID.path + "/"
+        let corrections = corrections.values.filter { $0.item.url.path.hasPrefix(root) }
         let result = await Task.detached {
-            Recommender.recommend(for: scan.items, documents: documents, settings: settings)
+            Recommender.recommend(for: scan.items, documents: documents, settings: settings, corrections: corrections)
         }.value
         // The user may have gone on in the meantime.
         if id == sourceID, settings == self.settings { recommendations = result }
     }
 
     func accept(_ recommendation: Recommendation) { settings.rules.append(recommendation.rule) }
-    func decline(_ recommendation: Recommendation) { settings.declined.append(recommendation.name) }
+    func decline(_ recommendation: Recommendation) { settings.declined.append(recommendation.id) }
 
     // MARK: Moving
 

@@ -10,11 +10,22 @@ public struct Document: Sendable {
     /// Companies and web addresses in the text, as they are written there.
     var names: [String]
 
-    public init(text: String, topic: Topic?, isScreenshot: Bool = false) {
-        self.isScreenshot = isScreenshot
-        self.topic = topic
-        words = Self.words(in: text)
-        names = Recommender.names(in: text)
+    /// What speaks for the topic.
+    public var evidence: Evidence?
+    /// The day it was written, if the text tells.
+    var date: DateComponents?
+
+    public init(_ reading: Reading) {
+        topic = reading.topic
+        isScreenshot = reading.isScreenshot
+        evidence = reading.evidence
+        words = Self.words(in: reading.text)
+        names = Recommender.names(in: reading.text)
+        date = DocumentDate.find(in: reading.text)
+    }
+
+    init(text: String, topic: Topic?, isScreenshot: Bool = false) {
+        self.init(Reading(text: text, topic: topic, isScreenshot: isScreenshot))
     }
 
     /// Lower case without accents and punctuation, one space between words and around the text.
@@ -24,16 +35,21 @@ public struct Document: Sendable {
     }
 }
 
-/// A folder worth having, because several files share a name.
+/// A rule worth having: a folder for a name that several files share, or a folder the user chose for such files.
 public struct Recommendation: Identifiable, Hashable, Sendable {
     public var name: String
     public var count: Int
-    public var id: String { name }
-    public var rule: Rule { Rule(text: name, folder: name) }
+    /// The folder that the user chose. Nil for a new one with that name.
+    public var chosen: String?
+    public var id: String { chosen.map { name + Self.arrow + $0 } ?? name }
+    public var rule: Rule { Rule(text: name, folder: chosen ?? name) }
+    static let arrow = " → "
 }
 
 public enum Recommender {
     static let minFiles = 3
+    /// So many files have to go to the same folder before a rule is offered.
+    static let minCorrections = 2
     private static let limit = 4
 
     /// The names that most files share, without those that have a rule or were declined.
@@ -43,14 +59,14 @@ public enum Recommender {
         var tally: [String: Int] = [:]
         for item in items {
             var keys: Set<String> = []
-            for name in (documents[item.id]?.names ?? []) + nameWords(of: item.name) {
-                let key = Document.words(in: name)
+            for (key, name) in names(of: item, documents[item.id]) {
                 if spelling[key] == nil { spelling[key] = name }
                 keys.insert(key)
             }
             for key in keys { tally[key, default: 0] += 1 }
         }
-        let known = (settings.declined + settings.rules.map(\.text)).map { Document.words(in: $0) }
+        let declined = settings.declined.filter { !$0.contains(Recommendation.arrow) }
+        let known = (declined + settings.rules.map(\.text)).map { Document.words(in: $0) }
         let candidates = tally
             .filter { key, count in count >= minFiles && !known.contains { overlaps($0, key) } }
             .sorted { ($0.value, $1.key) > ($1.value, $0.key) }
@@ -69,6 +85,57 @@ public enum Recommender {
             if !result.contains(where: { overlaps(Document.words(in: $0.name), key) }) { result.append(one) }
         }
         return result
+    }
+
+    /// Rules for files that the user moved to another folder than the suggested one, one for each folder.
+    public static func learn(from corrections: [(item: Item, folder: String)], items: [Item],
+                             documents: [URL: Document], settings: Settings) -> [Recommendation] {
+        let known = settings.rules.map { Document.words(in: $0.text) }
+        var result: [Recommendation] = []
+        for (folder, moved) in Dictionary(grouping: corrections, by: \.folder).sorted(by: { $0.key < $1.key })
+        where moved.count >= minCorrections && folder != DuplicateFinder.folder {
+            var spelling: [String: String] = [:]
+            var tally: [String: Int] = [:]
+            for one in moved {
+                let found = names(of: one.item, documents[one.item.id])
+                spelling.merge(found) { first, _ in first }
+                for key in found.keys { tally[key, default: 0] += 1 }
+            }
+            var best: Recommendation?
+            // What most of them share comes first, then the longest name.
+            let sorted = tally.sorted { ($0.value, $0.key.count, $1.key) > ($1.value, $1.key.count, $0.key) }
+            for (key, shared) in sorted where best == nil && shared >= minCorrections {
+                if known.contains(where: { overlaps($0, key) }) { continue }
+                let name = spelling[key]!
+                let rule = Rule(text: name, folder: folder)
+                // The user wants some files with this name elsewhere.
+                if corrections.contains(where: { $0.folder != folder && rule.matches($0.item.name, documents[$0.item.id]) }) {
+                    continue
+                }
+                let count = items.count { rule.matches($0.name, documents[$0.id]) }
+                if items.count >= 10 && count * 10 > items.count * 6 { continue }
+                let one = Recommendation(name: name, count: max(count, shared), chosen: folder)
+                if !settings.declined.contains(one.id) { best = one }
+            }
+            if let best { result.append(best) }
+        }
+        return result
+    }
+
+    /// New folders and what was learned, without offering the same name twice.
+    public static func recommend(for items: [Item], documents: [URL: Document], settings: Settings,
+                                 corrections: [(item: Item, folder: String)]) -> [Recommendation] {
+        let learned = learn(from: corrections, items: items, documents: documents, settings: settings)
+        let others = recommend(for: items, documents: documents, settings: settings).filter { one in
+            !learned.contains { overlaps(Document.words(in: $0.name), Document.words(in: one.name)) }
+        }
+        return Array((learned + others).prefix(limit))
+    }
+
+    /// What could connect a file with others, by its form for comparing.
+    private static func names(of item: Item, _ document: Document?) -> [String: String] {
+        Dictionary(((document?.names ?? []) + nameWords(of: item.name)).map { (Document.words(in: $0), $0) },
+                   uniquingKeysWith: { first, _ in first })
     }
 
     /// "Telekom" and "Deutsche Telekom" mean the same.

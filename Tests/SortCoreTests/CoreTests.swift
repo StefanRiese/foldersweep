@@ -276,6 +276,137 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     for (name, text, topic) in texts { #expect(Topic.suggest(name: name, text: text) == topic, "\(name)") }
 }
 
+@Test func findsTheDateOfADocument() {
+    let now = Date(timeIntervalSince1970: 1_798_800_000) // 2027-01-01
+    func date(_ text: String) -> [Int]? {
+        DocumentDate.find(in: text, now: now).map { [$0.year!, $0.month!, $0.day!] }
+    }
+    for text in ["Rechnungsdatum: 12.03.2024", "Rechnungsdatum Kundennummer\n12.03.24 4711", "Invoice date March 12, 2024",
+                 "Datum 2024-03-12", "Musterstadt, den 12. März 2024", "Berlin, 12.3.2024", "Date: 12 Mar 2024",
+                 "Date: 3/12/2024\nInvoice date 12/3/2024\nDatum: 12.03.2024",
+                 "Köln, 1.1.2023\nRechnungsdatum 12.03.2024"] {
+        #expect(date(text) == [2024, 3, 12], "\(text)")
+    }
+    #expect(date("Date: 3/13/2024") == [2024, 3, 13])
+    for text in ["Geburtsdatum: 12.03.1984", "Date of birth: 12.03.1984", "Due date: 12.03.2024", "zahlbar bis 12.03.2024",
+                 "Datum: 31.02.2024", "Datum: 12.03.2031", "Date: 3/4/2024", "Montag, 12.03.2024", "Datum: 12.03.20245", ""] {
+        #expect(date(text) == nil, "\(text)")
+    }
+}
+
+@Test func dateOfTheDocumentDecidesAboutTheYear() {
+    let file = Date(timeIntervalSince1970: 1_767_225_600 + 86400 * 40) // 2026-02
+    let items = ["a.pdf", "b.pdf", "c.jpg"].map { item($0, file) }
+    let text = "Rechnungsdatum 12.03.2024"
+    let documents = [items[0].id: Document(text: text, topic: .invoices), items[1].id: Document(text: "", topic: .invoices),
+                     items[2].id: Document(text: text, topic: nil)]
+    var settings = Settings()
+    settings.arrangement = .kindAndMonth
+    let plan = Plan(items: items, settings: settings, documents: documents)
+    #expect(plan.items.map(\.folder) == ["Rechnungen/2024-03", "Rechnungen/2026-02", "Bilder/2026-02"])
+    #expect(plan.items.map { $0.documentDate != nil } == [true, false, false])
+    settings.arrangement = .kind
+    #expect(Plan(items: items, settings: settings, documents: documents).items[0].documentDate == nil)
+}
+
+@Test func tellsWhy() {
+    func evidence(_ name: String, _ text: String, _ clues: Clues = Clues()) -> Evidence? {
+        Topic.find(name: name, text: text, clues: clues)?.evidence
+    }
+    #expect(evidence("Kontoauszug_12.pdf", "") == Evidence(.name, "Kontoauszug"))
+    #expect(evidence("a.pdf", "Ihre Stromrechnung\nRechnungsnummer: 88") == Evidence(.text, "Rechnungsnummer"))
+    #expect(evidence("a.pdf", "Überweisungsschein vom Arzt") == Evidence(.text, "Überweisungsschein"))
+    var clues = Clues()
+    clues.heading = "Ihre Stromrechnung"
+    #expect(evidence("a.pdf", "", clues) == Evidence(.heading, "Stromrechnung"))
+    clues = Clues()
+    clues.program = "MuseScore 4"
+    #expect(evidence("a.pdf", "", clues) == Evidence(.program, "MuseScore"))
+    #expect(Topic.find(folder: "Post", topics: [.bank])?.evidence == Evidence(.documents))
+
+    let items = ["Telekom.pdf", "b.pdf", "c.pdf", "d.pdf"].map { item($0) }
+    var settings = Settings()
+    settings.rules = [Rule(text: "Telekom", folder: "T")]
+    let bank = Document(Reading(text: "", topic: .bank, evidence: Evidence(.model)))
+    let plan = Plan(items: items, settings: settings, choices: [items[1].id: Choice(folder: "Code")],
+                    documents: [items[2].id: bank])
+    #expect(plan.items.map(\.reason) == [.rule("Telekom"), .chosen, .topic(Evidence(.model)), .kind])
+}
+
+@Test func learnsFromCorrections() {
+    let items = ["a.pdf", "b.pdf", "c.pdf", "Meter x.pdf"].map { item($0) }
+    var documents = Dictionary(uniqueKeysWithValues: items.prefix(3).map {
+        ($0.id, Document(text: "Nordwind Energie GmbH", topic: .invoices))
+    })
+    documents[items[3].id] = Document(text: "Other Works GmbH", topic: nil)
+    var settings = Settings()
+    func learn(_ corrections: [(item: Item, folder: String)]) -> [Recommendation] {
+        Recommender.learn(from: corrections, items: items, documents: documents, settings: settings)
+    }
+    let two = [(item: items[0], folder: "Wohnen"), (item: items[1], folder: "Wohnen")]
+    #expect(learn([two[0]]).isEmpty)
+    #expect(learn(two) == [Recommendation(name: "Nordwind Energie", count: 3, chosen: "Wohnen")])
+    #expect(learn(two)[0].rule.folder == "Wohnen")
+    // Nothing in common, or the same name in another folder.
+    #expect(learn([two[0], (item: items[3], folder: "Wohnen")]).isEmpty)
+    #expect(learn(two + [(item: items[2], folder: "Bank")]).isEmpty)
+    // It replaces the new folder that would be recommended for the same name.
+    #expect(Recommender.recommend(for: items, documents: documents, settings: settings, corrections: []).map(\.chosen) == [nil])
+    #expect(Recommender.recommend(for: items, documents: documents, settings: settings, corrections: two).map(\.chosen)
+            == ["Wohnen"])
+    settings.declined = [learn(two)[0].id]
+    #expect(learn(two).isEmpty)
+    #expect(Recommender.recommend(for: items, documents: documents, settings: settings).count == 1)
+    settings = Settings()
+    settings.rules = [Rule(text: "Nordwind", folder: "N")]
+    #expect(learn(two).isEmpty)
+}
+
+/// A zip archive whose files are not compressed.
+private func zip(_ files: [(name: String, text: String)]) -> Data {
+    func bytes(_ value: Int, _ count: Int) -> [UInt8] { (0..<count).map { UInt8(value >> ($0 * 8) & 255) } }
+    var (body, directory) = (Data(), Data())
+    for (name, text) in files {
+        let sizes = bytes(text.utf8.count, 4) + bytes(text.utf8.count, 4) + bytes(name.utf8.count, 2)
+        for part in [[0x50, 0x4b, 1, 2], bytes(20, 2), bytes(20, 2), bytes(0, 12), sizes, bytes(0, 12),
+                     bytes(body.count, 4), Array(name.utf8)] as [[UInt8]] { directory.append(contentsOf: part) }
+        for part in [[0x50, 0x4b, 3, 4], bytes(20, 2), bytes(0, 12), sizes, bytes(0, 2),
+                     Array(name.utf8), Array(text.utf8)] as [[UInt8]] { body.append(contentsOf: part) }
+    }
+    var result = body + directory
+    for part in [[0x50, 0x4b, 5, 6], bytes(0, 4), bytes(files.count, 2), bytes(files.count, 2),
+                 bytes(directory.count, 4), bytes(body.count, 4), bytes(0, 2)] as [[UInt8]] {
+        result.append(contentsOf: part)
+    }
+    return result
+}
+
+@Test func readsOfficeFiles() throws {
+    let box = try Sandbox()
+    let url = box.root.appending(path: "a.xlsx")
+    let data = zip([("xl/sharedStrings.xml", #"<sst><si><t xml:space="preserve">Konto</t><t>auszug</t></si><si><t/></si><si><t>A &amp; B</t></si></sst>"#),
+                    ("docProps/core.xml", "<cp:coreProperties><dc:title>Depot</dc:title></cp:coreProperties>")])
+    try data.write(to: url)
+    let (text, clues) = try #require(OfficeFile.read(url))
+    #expect(text == "Kontoauszug\n\nA & B\n" && clues.title == "Depot\n")
+
+    let slides = box.root.appending(path: "a.pptx")
+    try zip([("ppt/slides/slide1.xml", "<p:sld><a:p><a:r><a:t>One</a:t></a:r></a:p><a:tab/></p:sld>"),
+             ("ppt/slides/slide2.xml", "<p:sld><a:p><a:t>Two</a:t></a:p>")]).write(to: slides)
+    #expect(OfficeFile.read(slides)?.text == "One\nTwo\n")
+
+    // Damaged files must not crash it.
+    for length in 0..<data.count {
+        try data.prefix(length).write(to: url)
+        #expect(OfficeFile.read(url) == nil)
+    }
+    for index in data.indices {
+        var damaged = data
+        damaged[index] = 255
+        _ = ZipArchive(damaged)?.content(of: "xl/sharedStrings.xml")
+    }
+}
+
 @Test func separatesScreenshots() throws {
     let box = try Sandbox()
     for name in ["Bildschirmfoto 2026-12-01 um 10.00.00.png", "Screen Shot 1.png", "Screenshot_20261201.jpg",
@@ -293,7 +424,7 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     #expect(folders([phone.id: Document(text: "", topic: nil, isScreenshot: true)])["IMG_1.png"] == "Screenshots")
     #expect(folders([phone.id: Document(text: "", topic: .bank, isScreenshot: true)])["IMG_1.png"] == "Bank")
     var cache = DocumentCache(folder: box.base)
-    _ = cache.set("", nil, isScreenshot: true, for: phone)
+    _ = cache.set(Reading(text: "", isScreenshot: true), for: phone)
     #expect(cache.document(for: phone)?.isScreenshot == true)
 }
 
@@ -407,10 +538,13 @@ private func item(_ name: String, _ date: Date = .distantPast) -> Item {
     let box = try Sandbox()
     var cache = DocumentCache(folder: box.base)
     let (a, b, c) = (item("a.pdf"), item("b.pdf"), item("c.pdf"))
-    _ = cache.set("Konto", .bank, for: a); _ = cache.set("", nil, for: b); _ = cache.set("", .bank, for: c)
+    let evidence = Evidence(.heading, "Konto")
+    _ = cache.set(Reading(text: "Konto", topic: .bank, evidence: evidence), for: a)
+    _ = cache.set(Reading(text: ""), for: b); _ = cache.set(Reading(text: "", topic: .bank), for: c)
     try cache.save(keeping: [a, b])
     let saved = DocumentCache(folder: box.base)
     #expect(saved.document(for: a)?.topic == .bank && saved.document(for: a)?.words == " konto ")
+    #expect(saved.document(for: a)?.evidence == evidence)
     #expect(saved.knows(b) && saved.document(for: b)?.topic == nil)
     #expect(!saved.knows(c))
     #expect(!saved.knows(Item(url: a.url, date: .now, size: 1)))
