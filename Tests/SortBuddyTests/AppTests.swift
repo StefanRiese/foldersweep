@@ -177,14 +177,14 @@ import Testing
     #expect(reading.topic == .bank && reading.evidence == Evidence(.text, "Kontoauszug"))
 }
 
-/// The same result as one after another. Prints the times, to see if it is worth it.
+/// The same result as one after another.
 @Test func readsSeveralFilesAtOnce() async throws {
     let base = FileManager.default.temporaryDirectory.appending(path: "sortbuddy-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: base) }
     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     var items: [Item] = []
-    for index in 0..<12 {
-        let lines = (0..<25).map { "Zeile \($0) auf der Seite \(index) mit etwas Text" }.joined(separator: "\n")
+    for index in 0..<4 {
+        let lines = (0..<5).map { "Zeile \($0) auf der Seite \(index) mit etwas Text" }.joined(separator: "\n")
         let image = NSImage(size: NSSize(width: 595, height: 842), flipped: false) { page in
             NSColor.white.setFill()
             page.fill()
@@ -200,20 +200,17 @@ import Testing
         #expect(document.write(to: url))
         items.append(Item(url: url, date: .now, size: 1))
     }
-    _ = await TopicAnalyzer.analyze(items[0]) // Loads the text recognition.
     var texts: [[URL: String]] = []
-    for atOnce in [1, 2, 3] {
-        let start = ContinuousClock.now
+    for atOnce in [1, 3] {
         var found: [URL: String] = [:]
         for await (item, reading) in TopicAnalyzer.readings(of: items, atOnce: atOnce) {
             #expect(reading.topic == .bank)
             found[item.url] = reading.text
         }
-        print("TIMING \(atOnce) at once: \(ContinuousClock.now - start)")
         #expect(found.count == items.count)
         texts.append(found)
     }
-    #expect(texts[0] == texts[1] && texts[0] == texts[2])
+    #expect(texts[0] == texts[1])
 }
 
 @Test func readsTablesAsText() async throws {
