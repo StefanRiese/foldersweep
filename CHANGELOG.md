@@ -5,6 +5,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
 ### Added
 
 - The list shows why a file goes to its folder, such as the heading or the rule that decided.
